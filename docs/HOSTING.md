@@ -14,14 +14,14 @@
 
 ## 维护者上线前配置
 
-1. 核对 29 台的整段录音、曲目及双语字幕，并补齐 The Vault Radio 的独立图标和 5 个播客的专属海报。记录最终提供的资产来源和传播范围。 [逐台资源状态](CONTENT-AUDIT.md)
-2. 在 Cloudflare 选择 R2 Standard，创建专用 bucket，把已批准的对象映射到受控自有媒体域名。正式流量走自有域名，`r2.dev` 适合开发调试。保持 S3 管理凭证在维护者环境。此流程中的上传与公开访问须等最终批准。 [R2 自有域名与开发地址](https://developers.cloudflare.com/r2/buckets/public-buckets/)
-3. 保留带版本或内容哈希的对象路径。可用预览生成的 Media Manifest 对照原始映射，把资源地址统一换成已部署域名，并补齐 6 个缺项。清单的 `recording.id`、时长、变体字节数、哈希以及每个曲目和字幕文件的 `recordingId` 必须与同版录音一致。 `artwork.backdrop` 可作为现有原版共用背景的柔焦回退。
+1. 确认 29 台整段录音、原有美术、曲目及双语字幕的公开传播范围。The Vault Radio 沿用原有文字标识，5 个播客沿用原有共用背景。 [逐台资源状态](CONTENT-AUDIT.md)
+2. 获准公开后，将已批准的媒体对象通过维护者指定的自有媒体域名提供，启用 CDN 和限流。私有验收使用签名 HTTPS GET。 [增量同步、私有验收和应急操作](R2-OPERATIONS.md)
+3. 用经校验的上传清单生成实际域名的 Media Manifest。保留对象哈希路径，`recording.id`、时长、字节数、哈希以及每个曲目和字幕文件的 `recordingId` 应对应同版录音。
 4. 将生产清单放在稳定的 HTTPS 地址，设置 GitHub Actions 仓库变量 `VICEFM_MEDIA_MANIFEST_URL` 和 `VICEFM_SITE_ORIGIN`。后者填写 Pages 的源，例如 `https://your-account.github.io`。项目仓库名属于路径。将 Pages 来源设为 GitHub Actions，等待正式发布批准后再手动运行工作流。 [GitHub Pages 自定义工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
 
 ### CORS、缓存与定位
 
-本项目使用 `cf` CLI 管理 Cloudflare。获得发布批准后，用 `cf auth login` 连接账户。通过 `cf r2 buckets create --name vicefm-media --storage-class Standard` 创建媒体 bucket。使用 `cf r2 objects put` 上传已获准的对象并指定其 MIME。现有最大的音频对象为 266,208,186 字节，符合该命令的 300 MB 单对象上限。使用 `cf r2 buckets domains custom create` 为 bucket 接入自有域名，填写对应 Zone ID。 [R2 CLI 命令参考](https://developers.cloudflare.com/r2/reference/cli-commands/)
+`vicefm-media` 已建成 Standard 桶。使用 `cf` 管理对象、CORS 和域名。继续保持私有，正式流量所需的自有域名和防护见 R2 手册。 [R2 维护手册](R2-OPERATIONS.md)
 
 把下列规则保存为 `cors.json`，将示例源换成实际 Pages 源。对象的音频 MIME 应与清单一致。直接对象 URL 对一个字节范围请求应返回 `206`、正确的 `Content-Range` 和 `Content-Length`。 [R2 CORS 配置](https://developers.cloudflare.com/r2/buckets/cors/) · [Cloudflare 的范围请求行为](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/#client-side-range-requests)
 
@@ -34,7 +34,7 @@
         "methods": ["GET", "HEAD"],
         "headers": ["Range", "If-Range"]
       },
-      "exposeHeaders": ["Content-Range", "Accept-Ranges", "ETag"],
+      "exposeHeaders": ["Content-Range", "Accept-Ranges", "ETag", "Retry-After"],
       "maxAgeSeconds": 3600
     }
   ]
@@ -42,7 +42,7 @@
 ```
 
 ```sh
-cf r2 buckets cors replace vicefm-media --body @cors.json
+cf r2 buckets cors replace vicefm-media --rules "$(jq -c .rules cors.json)" --force
 cf r2 buckets cors get vicefm-media
 ```
 

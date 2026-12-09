@@ -25,6 +25,6 @@ python3 tools/build.py --media-manifest /path/to/media-manifest.json
 ./Start-ViceFM.command 3000 --base-path /ViceFM
 ```
 
-GitHub Pages serves the frontend. A manual GitHub Actions workflow verifies the media endpoints and publishes the audited site once the maintainer enables it. [Hosting and release checklist](docs/HOSTING.md) · [Resource audit](docs/CONTENT-AUDIT.md)
+GitHub Pages serves the frontend. A manual GitHub Actions workflow verifies the media endpoints and publishes the audited site once the maintainer enables it. [Hosting and release checklist](docs/HOSTING.md) · [Resource audit](docs/CONTENT-AUDIT.md) · [R2 operations](docs/R2-OPERATIONS.md)
 
 The player code uses MIT. Fonts and the application mark have separate licensing terms. ViceFM is an independent project with no affiliation with Rockstar Games or Take-Two. [Code license](LICENSE) · [Media terms](MEDIA-LICENSE.md) · [Third-party notices](THIRD-PARTY-NOTICES.md)

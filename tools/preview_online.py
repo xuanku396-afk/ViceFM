@@ -142,12 +142,13 @@ def online_site(directory, create_manifest, site_port=0, media_port=0,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--private-root", type=Path, required=True)
+    parser.add_argument("--out", type=Path, help="Build into a separate directory for parallel verification")
     parser.add_argument("--port", type=int, default=3014)
     parser.add_argument("--media-port", type=int, default=3015)
     args = parser.parse_args()
     root = args.private_root.resolve()
     try:
-        with online_site(root / ".build/online-preview", partial(private_manifest, root),
+        with online_site(args.out or root / ".build/online-preview", partial(private_manifest, root),
                          args.port, args.media_port) as (site, media):
             print(f"Online player: {site}\nLocal media origin: {media}", flush=True)
             Event().wait()

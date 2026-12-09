@@ -390,6 +390,8 @@ function scheduleWarm() {
     radio.warm([]);
     return;
   }
+  // Keep the focused station responsive while ignoring stations passed during fast tuning.
+  const delay = privateEdition ? (focused ? 70 : 0) : (focused ? 160 : 350);
   warmer = setTimeout(() => {
     const available = stations.filter(playable);
     const index = available.findIndex(item => item.id === active.id);
@@ -399,11 +401,13 @@ function scheduleWarm() {
     const candidates = nearby.filter(station => playable(station) && (!wantsPlayback || station.id !== active.id));
     const warm = [...new Set(candidates)];
     const limited = navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType ?? "");
+    const playback = radio.snapshot();
     const permitted = warm.filter(station => station.blob || station.url?.startsWith(location.origin + "/") ||
-      (!limited && navigator.onLine));
-    refreshTimelines(permitted);
-    radio.warm(permitted);
-  }, focused ? 70 : 0);
+      (!limited && navigator.onLine && (privateEdition || playback.playing || station === focused)));
+    const preload = privateEdition ? permitted : permitted.slice(0, 2);
+    refreshTimelines(preload);
+    radio.warm(preload);
+  }, delay);
 }
 
 function playbackChanged() {

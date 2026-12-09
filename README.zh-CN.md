@@ -18,6 +18,6 @@ ViceFM 是独立的在线电台播放器，保留原有 24 个电台／混音频
 
 ## 构建与上线
 
-由维护者提供完整的 `vicefm.media/1` 清单，配置 29 个频道的整台录音、专属图标、海报及同版曲目与双语字幕。前端发布到 GitHub Pages。音频和视觉素材走独立对象存储。已配置的 GitHub Actions 工作流在手动运行时校验资源并构建站点。 [启动及验收步骤](docs/PUBLISH.md) · [托管、CORS 和成本](docs/HOSTING.md) · [逐台授权记录](docs/CONTENT-AUDIT.md)
+由维护者提供完整的 `vicefm.media/1` 清单，配置 29 个频道的整台录音、现有图标、海报及同版曲目与双语字幕。前端发布到 GitHub Pages。音频和视觉素材走独立对象存储。已配置的 GitHub Actions 工作流在手动运行时校验资源并构建站点。 [启动及验收步骤](docs/PUBLISH.md) · [托管、CORS 和成本](docs/HOSTING.md) · [R2 维护手册](docs/R2-OPERATIONS.md) · [逐台授权记录](docs/CONTENT-AUDIT.md)
 
 播放器代码使用 MIT。字体和 ViceFM 应用标识遵循各自的授权。ViceFM 是独立项目，与 Rockstar Games 或 Take-Two 无从属或授权合作关系。 [代码许可](LICENSE) · [媒体条款](MEDIA-LICENSE.md) · [第三方署名](THIRD-PARTY-NOTICES.md)

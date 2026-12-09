@@ -24,6 +24,7 @@ jobs:
           python -m playwright install --with-deps chromium
           sudo apt-get install -y ffmpeg
           node tests/check_digest.mjs
+          node tests/check_network.mjs
           python tools/audit_release.py --source-only --history
           python tests/check_public.py
       - name: Validate the maintained online catalog

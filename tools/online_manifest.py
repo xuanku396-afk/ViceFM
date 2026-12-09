@@ -84,8 +84,11 @@ def validate_manifest(spec, preview=False):
                 art_urls["backdrop"]["soft"] = url(backdrop["soft"], preview, f"{key} softened backdrop")
         if not (art_urls.get("poster") or art_urls.get("backdrop")):
             raise ValueError(f"{key} requires a poster or an existing backdrop")
-        if not preview and not (art_urls.get("logo") and art_urls.get("poster")):
-            raise ValueError(f"{key} requires its own logo and poster for release")
+        if not preview:
+            if key != "the-vault-radio" and not art_urls.get("logo"):
+                raise ValueError(f"{key} requires its own logo for release")
+            if channel["kind"] != "podcast" and not art_urls.get("poster"):
+                raise ValueError(f"{key} requires its own poster for release")
 
         recording = object_value(row.get("recording"), f"{key} recording")
         version = recording.get("id")
@@ -126,8 +129,9 @@ def validate_manifest(spec, preview=False):
 
     if not preview:
         for field in ("logo", "poster"):
-            if len({row["artwork"][field] for row in output}) != len(output):
-                raise ValueError(f"Every station must have its own {field} for release")
+            urls = [row["artwork"][field] for row in output if field in row["artwork"]]
+            if len(set(urls)) != len(urls):
+                raise ValueError(f"Every dedicated {field} must have its own URL for release")
     return {"format": "vicefm.media/1", "stations": output}
 
 

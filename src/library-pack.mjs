@@ -41,10 +41,55 @@ function combineSignal(signal, timeout = 12000) {
   return controller.signal;
 }
 
+function waitForRetry(delay, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", cancel);
+      resolve();
+    }, delay);
+    function cancel() {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }
+    signal.addEventListener("abort", cancel, { once: true });
+  });
+}
+
+const temporaryStatuses = new Set([408, 429, 500, 502, 503, 504]);
+
+function retryAfter(response) {
+  const header = response?.headers.get("Retry-After");
+  if (!header) return 0;
+  if (/^\d+$/.test(header)) return 1000 * Number(header);
+  return Math.max(0, Date.parse(header) - Date.now()) || 0;
+}
+
 async function remoteResponse(url, { signal, headers } = {}) {
-  const response = await fetch(url, { signal: combineSignal(signal), headers, credentials: "omit", redirect: "error" });
-  if (!response.ok) throw new Error("音源返回 HTTP " + response.status);
-  return response;
+  const deadline = combineSignal(signal);
+  const maxRetries = 2;
+  for (let attempt = 0;; attempt += 1) {
+    let response;
+    let failure;
+    try {
+      response = await fetch(url, { signal: deadline, headers, credentials: "omit", redirect: "error" });
+    } catch (error) {
+      if (deadline.aborted || error.name !== "TypeError" || globalThis.navigator?.onLine === false) throw error;
+      failure = error;
+    }
+    if (response?.ok) return response;
+    const minWait = retryAfter(response);
+    if (response) {
+      failure = new Error("音源返回 HTTP " + response.status);
+      await response.body?.cancel().catch(() => {});
+      if (!temporaryStatuses.has(response.status)) throw failure;
+    }
+    if (attempt === maxRetries || minWait > 8000 || globalThis.navigator?.onLine === false) throw failure;
+    await waitForRetry(Math.max(minWait, 300 * 2 ** attempt) + Math.random() * 100, deadline);
+  }
 }
 
 async function readBytes(asset, signal) {

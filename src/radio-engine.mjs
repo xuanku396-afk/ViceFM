@@ -11,6 +11,8 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
   let requested;
   let onAir;
   let deadline;
+  const limitedWarmup = preload === "metadata";
+  const warmFailures = new Map();
 
   const slots = Array.from({ length: poolSize }, () => {
     const media = document.createElement("audio");
@@ -25,6 +27,17 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
         if (media.error && requested?.slot === slot) {
           fail(requested, "录音暂不可用", true);
           return;
+        }
+        if (limitedWarmup && media.error && slot !== onAir) {
+          const previous = warmFailures.get(slot.id);
+          const attempts = (previous?.source === slot.source ? previous.attempts : 0) + 1;
+          const until = attempts < 3 ? Date.now() + 2000 * 2 ** (attempts - 1) : Infinity;
+          warmFailures.set(slot.id, { source: slot.source, attempts, until });
+          reset(slot);
+          return;
+        }
+        if (name === "canplay" && warmFailures.get(slot.id)?.source === slot.source) {
+          warmFailures.delete(slot.id);
         }
         if (name === "loadedmetadata" && requested?.slot === slot && !durationMatches(requested)) {
           fail(requested, "录音长度与资源包不符", true);
@@ -202,6 +215,7 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
 
   function tune(station, target, choices = audioChoices(station), choice = 0, manual = false) {
     unlock();
+    if (limitedWarmup && choice === 0) warmFailures.delete(station.id);
     const previousRequest = requested?.slot;
     const variant = choices[choice];
     let slot = prepare(station, variant);
@@ -237,8 +251,16 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
     return true;
   }
 
+  function bufferedAt(media, target) {
+    for (let index = 0; index < media.buffered.length; index += 1) {
+      if (media.buffered.start(index) <= target && media.buffered.end(index) > target + .5) return true;
+    }
+    return false;
+  }
+
   function warm(stations) {
-    const desired = stations.filter(station => station && (station.blob || station.url)).slice(0, 3);
+    const limit = limitedWarmup ? 2 : 3;
+    const desired = stations.filter(station => station && (station.blob || station.url)).slice(0, limit);
     const ids = new Set(desired.map(station => station.id));
     for (const slot of slots) {
       if (slot.id && slot !== onAir && slot !== requested?.slot && !slot.retire && !ids.has(slot.id)) reset(slot);
@@ -247,9 +269,13 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
     for (const station of desired) {
       const existing = slots.find(item => item.id === station.id && (item === onAir || item === requested?.slot));
       if (existing) continue;
-      const slot = prepare(station, audioChoices(station)[0], ids);
+      const variant = audioChoices(station)[0];
+      const failure = warmFailures.get(station.id);
+      if (failure?.source === (variant.blob ?? variant.url) && failure.until > Date.now()) continue;
+      const slot = prepare(station, variant, ids);
       if (!slot || slot === onAir || slot === requested?.slot || slot.retire) continue;
       const target = position(station, Date.now());
+      if (limitedWarmup && (slot.seek || slot.media.seeking || bufferedAt(slot.media, target))) continue;
       if (Math.abs(slot.target - target) > 1 || !slot.media.readyState && !slot.seek) move(slot, target);
     }
   }

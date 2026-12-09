@@ -20,7 +20,7 @@ SECRET_MARKER = re.compile(
     rb"-----BEGIN (?:OPENSSH |RSA |EC |DSA |ENCRYPTED )?PRIVATE KEY-----"
     rb"|github_pat_[A-Za-z0-9_]{35,}|gh[pousr]_[A-Za-z0-9_]{25,}"
     rb"|(?:AKIA|ASIA)[A-Z0-9]{16}|sk-(?:proj-)?[A-Za-z0-9_-]{30,}"
-    rb"|xox[bp]-[A-Za-z0-9-]{15,}|X-Amz-(?:Signature|Credential)="
+    rb"|xox[bp]-[A-Za-z0-9-]{15,}|cfat_[A-Za-z0-9_-]{20,}|X-Amz-(?:Signature|Credential)="
 )
 PERSONAL_PATH = re.compile(rb"(?:/Users/|/home/|[A-Za-z]:[\\/]Users[\\/])[A-Za-z0-9_.-]+[\\/]")
 

@@ -100,9 +100,12 @@ def fixture_manifest(directory, media, files):
     return {"format": "vicefm.media/1", "stations": stations}
 
 
-def start_page(context, site):
+def start_page(context, site, media_origin=None):
     context.add_init_script(HOOK)
-    context.route(re.compile(r"^https?://(?!127\.0\.0\.1(?::|/))"), lambda route: route.abort())
+    allowed = r"127\.0\.0\.1(?::|/)"
+    if media_origin:
+        allowed += "|" + re.escape(urlsplit(media_origin).netloc + "/")
+    context.route(re.compile(r"^https?://(?!(?:" + allowed + r"))"), lambda route: route.abort())
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -129,9 +132,10 @@ def inspect_catalog(page):
 def verify_range(page, variant):
     result = page.evaluate("""async url => {
         const response = await fetch(url, {headers:{Range:'bytes=32768-32895'}});
-        return [response.status, response.headers.get('Content-Range'), (await response.arrayBuffer()).byteLength];
+        const type = response.headers.get('Content-Type')?.split(';')[0];
+        return [response.status, response.headers.get('Content-Range'), type, (await response.arrayBuffer()).byteLength];
     }""", variant["url"])
-    assert result == [206, f"bytes 32768-32895/{variant['bytes']}", 128], result
+    assert result == [206, f"bytes 32768-32895/{variant['bytes']}", variant["mime"], 128], result
 
 
 def playing(page, url):
@@ -217,17 +221,25 @@ def private_caption(page, row, library):
     raise AssertionError(f"No suitable bilingual caption for {row['id']}")
 
 
-def verify_listener(browser, site, private_root, engine, capture, interruptible=False):
-    context = browser.new_context(viewport={"width": 1280, "height": 720})
-    page, errors = start_page(context, site)
+def verify_listener(browser, site, private_root, engine, capture, interruptible=False,
+                    hosted_catalog=None, media_origin=None):
+    context = browser.new_context(viewport={"width": 1280, "height": 720},
+                                  service_workers="block" if hosted_catalog else "allow")
+    if hosted_catalog:
+        context.route(site + "media-manifest.json", lambda route: route.fulfill(
+            json=hosted_catalog, headers={"Cache-Control": "no-store"}))
+    page, errors = start_page(context, site, media_origin)
     inspect_catalog(page)
     rows = manifest(page)
     first, second = rows[:2]
     first_audio = first["recording"]["variants"][0]
     second_audio = second["recording"]["variants"][0]
     assert page.evaluate("testAudio.every(a => !a.getAttribute('src'))")
-    assert page.evaluate("navigator.serviceWorker.ready.then(worker => worker.scope)") == site
-    page.wait_for_function("() => !!navigator.serviceWorker.controller")
+    if hosted_catalog:
+        assert rows == hosted_catalog["stations"]
+    else:
+        assert page.evaluate("navigator.serviceWorker.ready.then(worker => worker.scope)") == site
+        page.wait_for_function("() => !!navigator.serviceWorker.controller")
     artwork(page, first)
     page.locator("#radio-status-button").click()
     playing(page, first_audio["url"])
@@ -279,6 +291,16 @@ def verify_listener(browser, site, private_root, engine, capture, interruptible=
             artwork(page, row)
             private_caption(page, row, library)
             print(f"{row['id']}: streamed, positioned, matched captions and artwork", flush=True)
+        if hosted_catalog:
+            for row in rows[5:13]:
+                page.locator(f'.station[data-station="gta-vi:{row["id"]}"]').evaluate("button => button.click()")
+                page.wait_for_timeout(125)
+            final = rows[12]
+            playing(page, final["recording"]["variants"][0]["url"])
+            expect(page.locator("#station-name")).to_have_text(final["name"])
+            artwork(page, final)
+            spectrum(page)
+            print("Private R2: rapid tune sequence reached the selected station.", flush=True)
         if capture:
             capture.mkdir(parents=True, exist_ok=True)
             tune(page, first)
