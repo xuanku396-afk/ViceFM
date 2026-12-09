@@ -69,6 +69,7 @@ def private_manifest(root, media, files):
     rows = json.loads((radio / "manifest.json").read_text(encoding="utf-8"))["stations"]
     report = json.loads((original / "artwork/IMPORT-REPORT.json").read_text(encoding="utf-8"))
     installed = {asset["id"]: asset["file"] for asset in report["installed"]}
+    logos = {asset["id"]: asset["file"] for asset in report.get("logos", [])}
     station_scenes = {station["id"]: station["scene"] for station in station_catalog()}
 
     def expose(parent, name, prefix=""):
@@ -97,7 +98,9 @@ def private_manifest(root, media, files):
             return {"url": address, "sha256": sha256(file.read_bytes()).hexdigest(), "recordingId": version}
 
         art = {}
-        if row.get("logo"):
+        if key in logos:
+            art["logo"] = expose(original / "artwork", logos[key], "logos/")[0]
+        elif row.get("logo"):
             art["logo"] = expose(radio, row["logo"]["path"])[0]
         if key in installed:
             art["poster"] = expose(original / "artwork", installed[key], "artwork/")[0]

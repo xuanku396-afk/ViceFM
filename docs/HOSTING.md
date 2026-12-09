@@ -2,7 +2,7 @@
 
 使用 **GitHub Pages + Cloudflare R2 Standard**。Pages 发布轻量播放器和内置 Media Manifest，R2 通过媒体自有域名提供录音、海报、图标、曲目和字幕。浏览器按需请求音频字节范围，项目无需 VPS、数据库或 Workers。
 
-本机验收以两个回环 HTTP 源还原该架构。现有库的在线清单有 198 个媒体对象，共 2,909,271,294 字节，其中音频约 2.894 GB。包含清单的静态站点约 327 KB。现有资源都从原位置读取。 [GitHub Pages 用量限制](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) · [R2 公共对象与自有域名](https://developers.cloudflare.com/r2/buckets/public-buckets/)
+本机验收以两个回环 HTTP 源还原该架构。本地新版清单有 202 个媒体对象，共 2,911,240,964 字节，其中音频约 2.894 GB。包含清单的候选静态站点约 349 KB。现有资源都从原位置读取。 [GitHub Pages 用量限制](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) · [R2 公共对象与自有域名](https://developers.cloudflare.com/r2/buckets/public-buckets/)
 
 ## 本地预览
 
@@ -14,7 +14,7 @@
 
 ## 维护者上线前配置
 
-1. 确认 29 台整段录音、原有美术、曲目及双语字幕的公开传播范围。The Vault Radio 沿用原有文字标识，5 个播客沿用原有共用背景。 [逐台资源状态](CONTENT-AUDIT.md)
+1. 确认 29 台整段录音、原有美术、曲目及双语字幕的公开传播范围。新版清单为 29 项各自配置图标及海报。 [逐台资源状态](CONTENT-AUDIT.md)
 2. 正式发布时为已批准的媒体配置自有域名、CDN 和限流。域名会让桶中的全部对象可匿名访问，只有整桶素材获准公开才绑定现有私有桶。若公开范围较小，先为获准对象准备独立发行桶，并核对是否仍能覆盖全部 29 项。私有验收使用签名 HTTPS GET。 [增量同步、私有验收和应急操作](R2-OPERATIONS.md)
 3. 用经校验的上传清单生成实际域名的 Media Manifest。保留对象哈希路径，`recording.id`、时长、字节数、哈希以及每个曲目和字幕文件的 `recordingId` 应对应同版录音。
 4. 将生产清单放在稳定的 HTTPS 地址，设置 GitHub Actions 仓库变量 `VICEFM_MEDIA_MANIFEST_URL` 和 `VICEFM_SITE_ORIGIN`。后者填写 Pages 的源，例如 `https://your-account.github.io`。项目仓库名属于路径。将 Pages 来源设为 GitHub Actions，等待正式发布批准后再手动运行工作流。 [GitHub Pages 自定义工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)

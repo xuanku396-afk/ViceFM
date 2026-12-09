@@ -94,8 +94,9 @@ def private_files(directory, private):
     (directory / "profile.mjs").write_text(
         'import { channelCatalog } from "./channel-catalog.mjs";\n'
         'import { gtaStations } from "./gta-catalog.mjs";\n'
+        'import * as artwork from "./artwork/catalog.mjs";\n'
         'const references = new Map(gtaStations.map(station => [station.id, station]));\n'
-        'export const referenceStations = channelCatalog.map(station => ({...references.get(station.id), ...station}));\n'
+        'export const referenceStations = channelCatalog.map(station => ({...references.get(station.id), ...station, logo: artwork.stationLogos?.[station.id]}));\n'
         'export const privateEdition = true;\n'
         'export const defaultManifest = "./resources/radio/manifest.json";\n',
         encoding="utf-8",

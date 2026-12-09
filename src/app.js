@@ -19,6 +19,7 @@ const settings = readSettings();
 const catalog = gtaStations.map(reference => prepare({
   id: gtaStationId(reference), catalogId: reference.id, name: reference.name,
   duration: reference.duration, genre: reference.genre, kind: reference.kind, scene: reference.scene,
+  logo: reference.logo, packLogo: Boolean(reference.logo),
   referenceSegments: reference.tracks && recordingSegments(reference.tracks, reference.duration, reference.kind),
 }));
 const packaged = new Map();

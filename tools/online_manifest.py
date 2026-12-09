@@ -84,11 +84,8 @@ def validate_manifest(spec, preview=False):
                 art_urls["backdrop"]["soft"] = url(backdrop["soft"], preview, f"{key} softened backdrop")
         if not (art_urls.get("poster") or art_urls.get("backdrop")):
             raise ValueError(f"{key} requires a poster or an existing backdrop")
-        if not preview:
-            if key != "the-vault-radio" and not art_urls.get("logo"):
-                raise ValueError(f"{key} requires its own logo for release")
-            if channel["kind"] != "podcast" and not art_urls.get("poster"):
-                raise ValueError(f"{key} requires its own poster for release")
+        if not preview and not (art_urls.get("logo") and art_urls.get("poster")):
+            raise ValueError(f"{key} requires its own logo and poster for release")
 
         recording = object_value(row.get("recording"), f"{key} recording")
         version = recording.get("id")
