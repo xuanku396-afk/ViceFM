@@ -2,13 +2,13 @@
 
 ## 私有媒体和增量同步
 
-`vicefm-media` 使用 R2 Standard。前次已同步的私有基线为 198 项、2,909,271,294 字节。清单涵盖 29 份录音、28 枚图标、24 张海报、2 张共用背景、86 份字幕和 29 份时间轴。新版美术待审核的增量包含 12 张海报和 1 枚 Logo，共 4,545,138 字节。
+`vicefm-media` 使用 R2 Standard。前次已同步的私有基线为 198 项、2,909,271,294 字节。清单涵盖 29 份录音、28 枚图标、24 张海报、2 张共用背景、86 份字幕和 29 份时间轴。12 张新海报和 1 枚 Logo 已增量同步到私有桶。现有 202 项在新版清单内，另外保留 9 项旧版对象。
 
 从共享源码目录运行下列命令。当前目录的 Cloudflare 管理操作使用已授权的 `cf`。准备清单会读取原文件并计算校验值。新版媒体若改变了清单摘要，重新核对变动范围后再同步。
 
 ```sh
 cf auth whoami
-plan=../ViceFM/.build/r2-deployment/upload-plan.json
+plan=../ViceFM/.build/artwork-refresh/upload-plan.full.json
 python3 tools/r2_media.py plan --private-root ../ViceFM --output "$plan"
 python3 tools/r2_media.py sync --plan "$plan" --private-root ../ViceFM --account-id ACCOUNT_ID
 python3 tools/r2_media.py sync --plan "$plan" --private-root ../ViceFM \
@@ -39,7 +39,7 @@ python3 tests/check_r2_private.py --private-root ../ViceFM --plan "$plan" \
 
 在相同命令末尾加 `--interactive` 可在一次性 Chrome 窗口亲自收听 R2。窗口最多保留 15 分钟。关闭窗口即可结束验收，凭证随即吊销。
 
-本次美术增量计划位于私有工作区的 `.build/artwork-refresh/upload-plan.artwork-only.json`。确认范围后可将下列命令的 `plan` 指向该文件，仅同步 13 个带内容哈希的美术对象。另用同目录的 `upload-plan.full.json` 生成完整在线清单。此前对象和录音可继续供基线清单读取。
+本次美术增量计划位于私有工作区的 `.build/artwork-refresh/upload-plan.artwork-only.json`。确认范围后可将上方命令的 `plan` 指向该文件，仅同步 13 个带内容哈希的美术对象。另用同目录的 `upload-plan.full.json` 生成完整在线清单。此前对象和录音可继续供基线清单读取。
 
 ## 成本和预警
 

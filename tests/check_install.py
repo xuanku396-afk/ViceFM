@@ -5,6 +5,7 @@ from functools import partial
 import os
 from pathlib import Path
 import tempfile
+from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright, expect
 from check_public import Quiet, fixture_manifest, inspect_catalog, online_site
@@ -12,13 +13,21 @@ from check_public import Quiet, fixture_manifest, inspect_catalog, online_site
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--site", help="Test the published Pages URL, including its trailing slash")
     parser.add_argument("--headed", action="store_true")
     args = parser.parse_args()
+    if args.site:
+        url = urlsplit(args.site)
+        if url.scheme != "https" or not url.hostname or url.username is not None or not url.path.endswith("/") or url.query or url.fragment:
+            parser.error("Use a public HTTPS site URL ending in a slash, without credentials, a query or a fragment")
     executable = os.environ.get("VICEFM_CHROMIUM")
     with tempfile.TemporaryDirectory(prefix="vicefm-install-") as work, sync_playwright() as p:
-        fixtures = partial(fixture_manifest, Path(work) / "media")
-        with online_site(Path(work) / "site", fixtures, frontend_handler=Quiet) as (url, _):
-            verify(p, work, url, executable, args.headed)
+        if args.site:
+            verify(p, work, args.site, executable, args.headed)
+        else:
+            fixtures = partial(fixture_manifest, Path(work) / "media")
+            with online_site(Path(work) / "site", fixtures, frontend_handler=Quiet) as (url, _):
+                verify(p, work, url, executable, args.headed)
 
 
 def verify(p, work, url, executable, headed):

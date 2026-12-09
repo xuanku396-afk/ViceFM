@@ -1,30 +1,29 @@
 # ViceFM
 
-[简体中文](README.zh-CN.md) · [Hosting guide](docs/HOSTING.md)
+[简体中文](README.zh-CN.md) · [Listening guide](docs/USAGE.md) · [Hosting](docs/HOSTING.md)
 
-ViceFM is an independent radio player with 24 stations and mixes, five podcasts, bilingual captions, and a live broadcast dial. Choose a station and start listening. Hold **Q** and use the arrow keys to browse. Release **Q** to tune. On a touch screen, long-press and swipe the station dial.
+ViceFM is an independent web radio player with 24 stations and mixes, five podcasts, dedicated station artwork, and bilingual captions. Each station has its own virtual broadcast clock, so returning to a station picks up its live position.
 
-The online edition automatically connects the maintainer's catalog. Audio and artwork come from a separate media host. The private edition uses the same player and keeps its local library controls.
+## Listen
 
-## Preview with an existing library
+Open the hosted player and select a station. A browser may require your first click to start audio. Hold **Q** and use the arrow keys to browse. Release **Q** to tune. On a touch screen, long-press and swipe the station dial. Settings include caption language and timing, the current tracklist, and playback options.
 
-A maintainer with the private ViceFM library can run the exact online interface against a second local HTTP origin. Use Chrome for the existing Opus recordings.
+When a browser offers app installation, use its **Install app** or **Add to Home Screen** command. The service worker keeps the player interface available offline. Hosted recordings stream from the configured media host. The private edition uses the same player with its local media library.
+
+The public listening address will be added after the media and deployment are approved.
+
+## How it works
+
+The player uses browser-native ES modules, CSS and Web Audio. GitHub Pages serves the app and its versioned Media Manifest. R2 serves the recordings, artwork, logos, and matching track and caption timelines over HTTPS. The browser requests audio byte ranges, preloads up to two nearby sources, and keeps the previous station playing while a new one buffers. The service worker versions the app shell and manifest together.
+
+## Develop and deploy
+
+A maintainer with the private media library can preview the public listener through two loopback origins. Chrome is the reference browser for the existing Opus recordings.
 
 ```sh
 ./Start-ViceFM.command --preview ../ViceFM
 ```
 
-Open the [local online preview](http://127.0.0.1:3014/ViceFM/). Select a station or click the on-air label once to start playback. In the web app, use settings to change caption language or view the current station's tracklist.
+Open the [local preview](http://127.0.0.1:3014/ViceFM/). Build a release with a complete, approved `vicefm.media/1` catalog. The manual GitHub Actions workflow verifies the media endpoints and deploys the audited build. [Build and test](docs/PUBLISH.md) · [Hosting](docs/HOSTING.md) · [R2 operations](docs/R2-OPERATIONS.md)
 
-## Maintain the online edition
-
-Build from a complete, approved `vicefm.media/1` Media Manifest. Each channel entry declares seekable audio, visual assets, and the matching track and subtitle data. The build includes the catalog and player. Versioned recordings, artwork, and sidecars live on the media host.
-
-```sh
-python3 tools/build.py --media-manifest /path/to/media-manifest.json
-./Start-ViceFM.command 3000 --base-path /ViceFM
-```
-
-GitHub Pages serves the frontend. A manual GitHub Actions workflow verifies the media endpoints and publishes the audited site once the maintainer enables it. [Hosting and release checklist](docs/HOSTING.md) · [Resource audit](docs/CONTENT-AUDIT.md) · [R2 operations](docs/R2-OPERATIONS.md)
-
-The player code uses MIT. Fonts and the application mark have separate licensing terms. ViceFM is an independent project with no affiliation with Rockstar Games or Take-Two. [Code license](LICENSE) · [Media terms](MEDIA-LICENSE.md) · [Third-party notices](THIRD-PARTY-NOTICES.md)
+The code is MIT. Fonts and the application mark retain their own licenses. ViceFM is independent and unaffiliated with Rockstar Games or Take-Two. [Code license](LICENSE) · [Media policy](MEDIA-LICENSE.md) · [Third-party notices](THIRD-PARTY-NOTICES.md)

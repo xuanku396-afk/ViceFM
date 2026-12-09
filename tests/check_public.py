@@ -102,10 +102,13 @@ def fixture_manifest(directory, media, files):
 
 def start_page(context, site, media_origin=None):
     context.add_init_script(HOOK)
-    allowed = r"127\.0\.0\.1(?::|/)"
+    frontend = urlsplit(site)
+    authorities = [re.escape(frontend.netloc + "/")]
+    if frontend.hostname == "127.0.0.1":
+        authorities.append(r"127\.0\.0\.1(?::|/)")
     if media_origin:
-        allowed += "|" + re.escape(urlsplit(media_origin).netloc + "/")
-    context.route(re.compile(r"^https?://(?!(?:" + allowed + r"))"), lambda route: route.abort())
+        authorities.append(re.escape(urlsplit(media_origin).netloc + "/"))
+    context.route(re.compile(r"^https?://(?!(?:" + "|".join(authorities) + r"))"), lambda route: route.abort())
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -291,7 +294,7 @@ def verify_listener(browser, site, private_root, engine, capture, interruptible=
             artwork(page, row)
             private_caption(page, row, library)
             print(f"{row['id']}: streamed, positioned, matched captions and artwork", flush=True)
-        if hosted_catalog:
+        if hosted_catalog or media_origin:
             for row in rows[5:13]:
                 page.locator(f'.station[data-station="gta-vi:{row["id"]}"]').evaluate("button => button.click()")
                 page.wait_for_timeout(125)
@@ -300,7 +303,7 @@ def verify_listener(browser, site, private_root, engine, capture, interruptible=
             expect(page.locator("#station-name")).to_have_text(final["name"])
             artwork(page, final)
             spectrum(page)
-            print("Private R2: rapid tune sequence reached the selected station.", flush=True)
+            print("Remote audio: rapid tune sequence reached the selected station.", flush=True)
         if capture:
             capture.mkdir(parents=True, exist_ok=True)
             tune(page, first)
@@ -345,10 +348,21 @@ def verify_listener(browser, site, private_root, engine, capture, interruptible=
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", choices=("chromium", "webkit"), default="chromium")
-    parser.add_argument("--private-root", type=Path, help="Verify every real recording through localhost streaming")
-    parser.add_argument("--site", help="Use a running loopback preview")
+    parser.add_argument("--private-root", type=Path, help="Use the local master library as a caption and recording reference")
+    parser.add_argument("--site", help="Use a running preview or the published Pages URL, including its trailing slash")
+    parser.add_argument("--media-origin", help="HTTPS media origin allowed in a published site check")
     parser.add_argument("--capture", type=Path, help="Write private screenshots to the supplied directory")
     args = parser.parse_args()
+    if args.site:
+        site = urlsplit(args.site)
+        if not site.path.endswith("/") or site.query or site.fragment or site.username is not None or not site.hostname:
+            parser.error("Use a site URL ending in a slash, without a query or fragment")
+        if site.hostname != "127.0.0.1" and (site.scheme != "https" or not args.media_origin or not args.private_root):
+            parser.error("A published site check requires HTTPS, --media-origin and --private-root")
+    if args.media_origin:
+        media = urlsplit(args.media_origin)
+        if not args.site or media.scheme != "https" or not media.hostname or media.path not in {"", "/"} or media.query or media.fragment or media.username is not None:
+            parser.error("Use --media-origin with --site and provide an HTTPS origin")
     if args.capture and not args.private_root:
         parser.error("Use --capture only for a private comparison")
     with tempfile.TemporaryDirectory(prefix="vicefm-online-test-") as work, sync_playwright() as p:
@@ -356,7 +370,7 @@ def main():
         browser = getattr(p, args.engine).launch(**({"executable_path": executable} if executable else {}))
         print(f"{args.engine} {browser.version}", flush=True)
         if args.site:
-            verify_listener(browser, args.site, args.private_root, args.engine, args.capture)
+            verify_listener(browser, args.site, args.private_root, args.engine, args.capture, media_origin=args.media_origin)
         else:
             local = partial(private_manifest, args.private_root) if args.private_root else partial(fixture_manifest, Path(work) / "media")
             with online_site(Path(work) / "site", local, frontend_handler=Quiet,
