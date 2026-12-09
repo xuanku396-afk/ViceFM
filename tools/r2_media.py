@@ -117,11 +117,12 @@ def render_manifest(plan, origin, output):
     if parts.scheme != "https" or not parts.hostname or parts.path or parts.query or parts.fragment or parts.username:
         raise ValueError("Use the configured media origin as an HTTPS origin without a path")
     manifest = plan["manifest"]
+    covered = {"/" + item["key"] for item in plan["objects"]}
     for station in manifest["stations"]:
         for node, field in asset_links(station):
             relative = node[field]
-            if not relative.startswith("/media/"):
-                raise ValueError("Expected a versioned media object path")
+            if relative not in covered or not relative.startswith("/media/"):
+                raise ValueError(f"{station['id']} requires an object outside this complete catalog plan")
             node[field] = site + relative
     write_atomic(output, encode_manifest(validate_manifest(manifest)))
     print("Wrote the hosted Media Manifest. Verify the origin before building a release.")

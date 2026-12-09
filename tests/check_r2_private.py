@@ -13,9 +13,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as BrowserTimeout, sync_playwright
 
-from check_public import verify_listener
+from check_public import start_page, verify_listener
 from online_manifest import station_catalog
 from r2_client import BUCKET, CloudflareError, account, cf, require_private
 from r2_media import asset_links, load_plan
@@ -70,7 +70,26 @@ def wait_for_reader(url, site, size):
     raise CloudflareError(f"Private R2 reader did not become ready after retries ({status})")
 
 
-def run_test(plan, root, site, capture):
+def open_preview(browser, site, manifest, media_origin):
+    context = browser.new_context(service_workers="block")
+    context.route(site + "media-manifest.json", lambda route: route.fulfill(
+        json=manifest, headers={"Cache-Control": "no-store"}))
+    try:
+        page, errors = start_page(context, site, media_origin)
+        page.wait_for_function("() => document.querySelectorAll('.station').length === 29")
+        if errors:
+            raise CloudflareError("The private preview could not initialize")
+        print("Private R2 preview is open in Chrome for up to 15 minutes. Close the window to end it.", flush=True)
+        if not page.is_closed():
+            try:
+                page.wait_for_event("close", timeout=15 * 60 * 1000)
+            except BrowserTimeout:
+                pass
+    finally:
+        context.close()
+
+
+def run_test(plan, root, site, capture, interactive=False):
     require_private()
     tag = account()
     now = datetime.now(timezone.utc)
@@ -105,11 +124,15 @@ def run_test(plan, root, site, capture):
         print("Private R2 HTTPS endpoint passed the CORS and Range probe.", flush=True)
         with sync_playwright() as p:
             executable = os.environ.get("VICEFM_CHROMIUM")
-            browser = p.chromium.launch(**({"executable_path": executable} if executable else {}))
+            browser = p.chromium.launch(headless=not interactive, **({"executable_path": executable} if executable else {}))
             try:
                 print(f"Chrome {browser.version} using private R2 HTTPS media.", flush=True)
-                verify_listener(browser, site, root, "chromium", capture,
-                                hosted_catalog=manifest, media_origin="https://" + hostname)
+                media_origin = "https://" + hostname
+                if interactive:
+                    open_preview(browser, site, manifest, media_origin)
+                else:
+                    verify_listener(browser, site, root, "chromium", capture,
+                                    hosted_catalog=manifest, media_origin=media_origin)
             finally:
                 browser.close()
     finally:
@@ -124,6 +147,7 @@ def main():
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--site", default="http://127.0.0.1:3014/ViceFM/")
     parser.add_argument("--capture", type=Path)
+    parser.add_argument("--interactive", action="store_true", help="Open a disposable Chrome preview for 15 minutes")
     parser.add_argument("--temporary-reader", action="store_true", required=True,
                         help="Create and revoke a short-lived, bucket-scoped read token")
     args = parser.parse_args()
@@ -131,7 +155,7 @@ def main():
         parser.error("Use a local frontend so the signed catalog stays in the test browser")
     try:
         plan, _ = load_plan(args.plan)
-        run_test(plan, args.private_root.resolve(), args.site, args.capture)
+        run_test(plan, args.private_root.resolve(), args.site, args.capture, args.interactive)
     except Exception as error:
         # Browser diagnostics can contain signed query parameters.
         message = re.sub(r"https://[^\s'\"]*r2\.cloudflarestorage\.com/[^\s'\"]+",

@@ -37,6 +37,8 @@ python3 tests/check_r2_private.py --private-root ../ViceFM --plan "$plan" \
   --site http://127.0.0.1:3020/ViceFM/ --temporary-reader
 ```
 
+在相同命令末尾加 `--interactive` 可在一次性 Chrome 窗口亲自收听 R2。窗口最多保留 15 分钟。关闭窗口即可结束验收，凭证随即吊销。
+
 ## 成本和预警
 
 - 账户邮箱提醒设为 1、5、10 美元。控制台在 **Manage Account → Billing → Billable Usage** 可查看三个已启用阈值。提醒按账户当期按量支出触发。R2 没有由这些提醒执行的账单封顶。 [预算提醒](https://developers.cloudflare.com/billing/manage/budget-alerts/)

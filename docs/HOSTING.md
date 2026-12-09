@@ -15,7 +15,7 @@
 ## 维护者上线前配置
 
 1. 确认 29 台整段录音、原有美术、曲目及双语字幕的公开传播范围。The Vault Radio 沿用原有文字标识，5 个播客沿用原有共用背景。 [逐台资源状态](CONTENT-AUDIT.md)
-2. 获准公开后，将已批准的媒体对象通过维护者指定的自有媒体域名提供，启用 CDN 和限流。私有验收使用签名 HTTPS GET。 [增量同步、私有验收和应急操作](R2-OPERATIONS.md)
+2. 正式发布时为已批准的媒体配置自有域名、CDN 和限流。域名会让桶中的全部对象可匿名访问，只有整桶素材获准公开才绑定现有私有桶。若公开范围较小，先为获准对象准备独立发行桶，并核对是否仍能覆盖全部 29 项。私有验收使用签名 HTTPS GET。 [增量同步、私有验收和应急操作](R2-OPERATIONS.md)
 3. 用经校验的上传清单生成实际域名的 Media Manifest。保留对象哈希路径，`recording.id`、时长、字节数、哈希以及每个曲目和字幕文件的 `recordingId` 应对应同版录音。
 4. 将生产清单放在稳定的 HTTPS 地址，设置 GitHub Actions 仓库变量 `VICEFM_MEDIA_MANIFEST_URL` 和 `VICEFM_SITE_ORIGIN`。后者填写 Pages 的源，例如 `https://your-account.github.io`。项目仓库名属于路径。将 Pages 来源设为 GitHub Actions，等待正式发布批准后再手动运行工作流。 [GitHub Pages 自定义工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
 
