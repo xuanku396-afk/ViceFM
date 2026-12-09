@@ -1,0 +1,285 @@
+const fadeSeconds = .075;
+const poolSize = 4;
+const tuneTimeout = 15000;
+
+// The clock lives in the app. Only the on-air recording and a few nearby
+// positions get media elements. A staged element seeks while paused.
+export function createRadio({ position, onChange, onFailure, preload = "auto" }) {
+  let bus;
+  let context;
+  let analyser;
+  let requested;
+  let onAir;
+  let deadline;
+
+  const slots = Array.from({ length: poolSize }, () => {
+    const media = document.createElement("audio");
+    media.loop = true;
+    media.preload = "none";
+    media.crossOrigin = "anonymous";
+    const slot = { media, target: 0, level: 0 };
+    media.volume = 0;
+    for (const name of ["loadedmetadata", "loadeddata", "canplay", "playing", "seeked", "timeupdate", "waiting", "error"]) {
+      media.addEventListener(name, () => {
+        if (!slot.id) return;
+        if (media.error && requested?.slot === slot) {
+          fail(requested, "录音暂不可用", true);
+          return;
+        }
+        if (name === "loadedmetadata" && requested?.slot === slot && !durationMatches(requested)) {
+          fail(requested, "录音长度与资源包不符", true);
+          return;
+        }
+        if (name === "loadedmetadata" && slot.seek) {
+          if (requested?.slot === slot && !requested.manual && requested.station) {
+            slot.target = position(requested.station, Date.now());
+          }
+          seek(slot);
+        }
+        if (requested?.slot === slot) promote(requested);
+        if (requested?.slot === slot || onAir === slot) onChange();
+      });
+    }
+    return slot;
+  });
+
+  function unlock() {
+    if (!context && (window.AudioContext || window.webkitAudioContext)) {
+      try {
+        const Audio = window.AudioContext || window.webkitAudioContext;
+        context = new Audio();
+        analyser = context.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = .73;
+        bus = context.createGain();
+        bus.connect(analyser);
+        analyser.connect(context.destination);
+        for (const slot of slots) {
+          const gain = context.createGain();
+          gain.gain.value = slot.level;
+          const input = context.createMediaElementSource(slot.media);
+          input.connect(gain);
+          gain.connect(bus);
+          slot.gain = gain.gain;
+          slot.media.volume = 1;
+        }
+      } catch {
+        // Keep the native volume envelope on browsers without Web Audio.
+      }
+    }
+    if (context?.state === "suspended") context.resume().catch(() => {});
+  }
+
+  function level(slot, target, seconds = 0) {
+    const previous = slot.level;
+    slot.level = target;
+    cancelAnimationFrame(slot.volumeFrame);
+    if (slot.gain) {
+      const now = context.currentTime;
+      if (slot.gain.cancelAndHoldAtTime) slot.gain.cancelAndHoldAtTime(now);
+      else {
+        const current = slot.gain.value;
+        slot.gain.cancelScheduledValues(now);
+        slot.gain.setValueAtTime(current, now);
+      }
+      if (seconds) slot.gain.linearRampToValueAtTime(target, now + seconds);
+      else slot.gain.setValueAtTime(target, now);
+    } else if (seconds) {
+      const start = performance.now();
+      const animate = now => {
+        const progress = Math.min(1, (now - start) / (seconds * 1000));
+        slot.media.volume = previous + (target - previous) * progress;
+        if (progress < 1) slot.volumeFrame = requestAnimationFrame(animate);
+      };
+      slot.volumeFrame = requestAnimationFrame(animate);
+    } else slot.media.volume = target;
+  }
+
+  function reset(slot) {
+    clearTimeout(slot.retire);
+    slot.retire = 0;
+    slot.id = undefined;
+    slot.source = undefined;
+    slot.seek = false;
+    level(slot, 0);
+    slot.media.pause();
+    slot.media.removeAttribute("src");
+    slot.media.preload = "none";
+    slot.media.load();
+    if (slot.objectURL) URL.revokeObjectURL(slot.objectURL);
+    slot.objectURL = undefined;
+  }
+
+  function audioChoices(station) {
+    const choices = station.variants?.length ? station.variants : [station];
+    const supported = choices.filter(variant => !variant.query || slots[0].media.canPlayType(variant.query));
+    return supported.length ? supported : choices;
+  }
+
+  function prepare(station, variant, protectedIds = new Set()) {
+    const source = variant.blob ?? variant.url;
+    if (!source) return undefined;
+    const existing = slots.find(slot => slot.id === station.id && slot.source === source && !slot.media.error);
+    if (existing) return existing;
+    const slot = slots.find(item => !item.id) ?? slots.find(item =>
+      item !== onAir && item !== requested?.slot && !item.retire && !protectedIds.has(item.id));
+    if (!slot) return undefined;
+    reset(slot);
+    slot.id = station.id;
+    slot.source = source;
+    slot.objectURL = variant.blob ? URL.createObjectURL(variant.blob) : undefined;
+    slot.media.preload = preload;
+    slot.media.src = slot.objectURL ?? variant.url;
+    return slot;
+  }
+
+  function seek(slot) {
+    const { media } = slot;
+    if (media.readyState < 1) return;
+    const last = Number.isFinite(media.duration) ? Math.max(0, media.duration - .01) : Infinity;
+    try {
+      media.currentTime = Math.min(last, Math.max(0, slot.target));
+      slot.seek = false;
+    } catch { /* Try again after metadata. */ }
+  }
+
+  function move(slot, target) {
+    slot.target = target;
+    slot.seek = true;
+    seek(slot);
+  }
+
+  function retire(slot) {
+    if (!slot || slot.retire) return;
+    level(slot, 0, fadeSeconds);
+    slot.retire = setTimeout(() => {
+      slot.retire = 0;
+      if (slot !== onAir && slot !== requested?.slot) slot.media.pause();
+      onChange();
+    }, Math.ceil(fadeSeconds * 1000) + 8);
+  }
+
+  function durationMatches(job) {
+    const expected = job.station?.expectedDuration;
+    const actual = job.slot.media.duration;
+    return !expected || (Number.isFinite(actual) && Math.abs(actual - expected) <= .12);
+  }
+
+  function promote(job) {
+    const { slot } = job;
+    const { media } = slot;
+    if (requested !== job || slot.seek || media.seeking || media.paused || media.readyState < 3) return;
+    if (!durationMatches(job)) {
+      fail(job, "录音长度与资源包不符", true);
+      return;
+    }
+    clearTimeout(deadline);
+    if (onAir === slot) return;
+    const previous = onAir;
+    onAir = slot;
+    level(slot, 1, fadeSeconds);
+    retire(previous);
+  }
+
+  function fail(job, reason, tryVariant = false) {
+    if (job !== requested) return;
+    clearTimeout(deadline);
+    requested = undefined;
+    const wasOnAir = job.slot === onAir;
+    const time = wasOnAir ? job.slot.media.currentTime : job.slot.target;
+    if (wasOnAir) onAir = undefined;
+    reset(job.slot);
+    if (tryVariant && job.choices?.[job.choice + 1]) {
+      const manual = wasOnAir || job.manual;
+      const target = manual ? time : position(job.station, Date.now());
+      if (tune(job.station, target, job.choices, job.choice + 1, manual)) return;
+    }
+    // Restore the still-audible selection after a failed cold tune.
+    if (onAir) requested = { slot: onAir, slotId: onAir.id };
+    onFailure(job.slotId, onAir?.id, reason);
+    onChange();
+  }
+
+  function tune(station, target, choices = audioChoices(station), choice = 0, manual = false) {
+    unlock();
+    const previousRequest = requested?.slot;
+    const variant = choices[choice];
+    let slot = prepare(station, variant);
+    if (!slot && previousRequest && previousRequest !== onAir) {
+      reset(previousRequest);
+      slot = prepare(station, variant);
+    }
+    // Rapidly retargeting a station still fading out can occupy the whole pool.
+    if (!slot) {
+      const retiring = slots.find(item => item.retire && item !== onAir);
+      if (retiring) { reset(retiring); slot = prepare(station, variant); }
+    }
+    if (!slot) return false;
+    if (previousRequest && previousRequest !== slot && previousRequest !== onAir) reset(previousRequest);
+    const wasFading = Boolean(slot.retire);
+    clearTimeout(slot.retire);
+    slot.retire = 0;
+    clearTimeout(deadline);
+    const job = { slot, slotId: station.id, station, choices, choice, manual };
+    requested = job;
+    const needsSeek = (onAir !== slot || slot.media.paused) &&
+      (slot.seek || slot.media.readyState < 1 || Math.abs(slot.media.currentTime - target) > .16);
+    if (onAir !== slot && (!wasFading || needsSeek)) level(slot, 0);
+    if (needsSeek) move(slot, target);
+    deadline = setTimeout(() => fail(job, "录音连接超时", true), tuneTimeout);
+    slot.media.play()?.then(() => { promote(job); onChange(); }).catch(error => {
+      if (job !== requested) return;
+      const blocked = error.name === "NotAllowedError";
+      fail(job, blocked ? "轻触继续收听" : "无法播放录音", !blocked);
+    });
+    promote(job);
+    onChange();
+    return true;
+  }
+
+  function warm(stations) {
+    const desired = stations.filter(station => station && (station.blob || station.url)).slice(0, 3);
+    const ids = new Set(desired.map(station => station.id));
+    for (const slot of slots) {
+      if (slot.id && slot !== onAir && slot !== requested?.slot && !slot.retire && !ids.has(slot.id)) reset(slot);
+    }
+    // Keep headroom for a cold tune. Never play a standby element.
+    for (const station of desired) {
+      const existing = slots.find(item => item.id === station.id && (item === onAir || item === requested?.slot));
+      if (existing) continue;
+      const slot = prepare(station, audioChoices(station)[0], ids);
+      if (!slot || slot === onAir || slot === requested?.slot || slot.retire) continue;
+      const target = position(station, Date.now());
+      if (Math.abs(slot.target - target) > 1 || !slot.media.readyState && !slot.seek) move(slot, target);
+    }
+  }
+
+  function stop() {
+    clearTimeout(deadline);
+    requested = undefined;
+    onAir = undefined;
+    for (const slot of slots) if (slot.id) reset(slot);
+    onChange();
+  }
+
+  function seekTo(target) {
+    if (!requested) return;
+    requested.manual = true;
+    move(requested.slot, target);
+    onChange();
+  }
+
+  function snapshot() {
+    const playing = Boolean(onAir && !onAir.media.seeking && !onAir.media.paused && onAir.media.readyState >= 2);
+    return {
+      selected: requested?.slot.id,
+      audible: onAir?.id,
+      playing,
+      ready: requested?.slot === onAir && playing,
+      time: onAir?.media.currentTime ?? 0,
+      duration: onAir?.media.duration,
+    };
+  }
+
+  return { tune, warm, stop, seekTo, snapshot, get analyser() { return analyser; } };
+}

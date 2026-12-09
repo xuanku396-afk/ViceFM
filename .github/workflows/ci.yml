@@ -1,0 +1,28 @@
+name: Test and audit
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: |
+          python -m pip install --require-hashes -r requirements.lock
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y ffmpeg
+      - name: Check media integrity and playback
+        run: |
+          node tests/check_digest.mjs
+          python tools/audit_release.py --source-only --history
+          python tests/check_public.py

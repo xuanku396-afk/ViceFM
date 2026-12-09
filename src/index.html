@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ViceFM</title>
+  <meta name="theme-color" content="#180f25">
+  <meta name="description" content="ViceFM · An independent radio player with a live dial, bilingual captions and offline listening.">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/vicefm-192.png">
+  <link rel="preload" href="manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="artwork" id="artwork" aria-hidden="true">
+    <div class="scene"><canvas class="scene-soft"></canvas><canvas class="scene-lyric"></canvas></div>
+    <div class="scene"><canvas class="scene-soft"></canvas><canvas class="scene-lyric"></canvas></div>
+    <div class="tune-veil"></div>
+  </div>
+  <header class="masthead">
+    <button class="brand" id="settings-open" type="button" aria-label="ViceFM 设置" title="ViceFM 设置">
+      <span class="brand-glyph" aria-hidden="true"></span>
+      <span class="wordmark">Vice<span>FM</span></span>
+    </button>
+  </header>
+  <nav class="station-deck" id="stations" aria-label="电台调频" aria-keyshortcuts="Q"></nav>
+  <main class="listening" aria-label="电台画面">
+    <div class="caption-panel" id="captions" hidden>
+      <div class="caption-content">
+        <span class="optical" aria-hidden="true"></span>
+        <p id="caption-zh" lang="zh-CN" hidden></p>
+        <p id="caption-en" lang="en" hidden></p>
+      </div>
+    </div>
+  </main>
+  <footer class="radio-status">
+    <button id="radio-status-button" class="on-air-button" type="button" aria-label="收听电台">
+      <span class="now-mark" id="now-mark"></span>
+      <span class="on-air-copy">
+        <strong id="station-name"></strong>
+        <span class="track-line"><span id="track-title"></span><span id="track-artist"></span></span>
+      </span>
+    </button>
+    <span class="signal-status" id="status" role="status"><span>待调频</span></span>
+    <span class="meter" id="meter" aria-hidden="true">
+      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+    </span>
+  </footer>
+  <dialog class="track-sheet" id="gta-details" aria-labelledby="gta-detail-title">
+    <form method="dialog" class="dialog-close"><button class="icon" aria-label="关闭曲目">×</button></form>
+    <div class="track-header">
+      <span class="now-mark" id="gta-detail-mark"></span>
+      <div><h2 id="gta-detail-title"></h2><p class="hint" id="gta-detail-info"></p></div>
+    </div>
+    <p class="hint" id="gta-track-hint"></p>
+    <ol id="gta-track-list" class="gta-track-list" aria-label="曲目单"></ol>
+  </dialog>
+  <dialog id="settings">
+    <form method="dialog" class="dialog-close"><button class="icon" aria-label="关闭">×</button></form>
+    <h2>设置</h2>
+    <div class="stack">
+      <label>字幕语言<select id="language"><option value="both">双语</option><option value="zh">中文优先</option><option value="en">原文</option><option value="off">关闭</option></select></label>
+      <label>切台进度<select id="mode"><option value="live">连续电台</option><option value="resume">断点续播</option></select></label>
+      <label>字幕时间微调（秒）<input id="offset" type="number" step=".1" min="-60" max="60" value="0"></label>
+      <p class="hint">正值会让当前电台的字幕提前显示。</p>
+      <label class="checkbox"><input type="checkbox" id="lyrics-enabled" checked> 显示歌词</label>
+      <label class="checkbox"><input type="checkbox" id="dj-enabled" checked> 显示串场、广告和节目字幕</label>
+    </div>
+    <div class="secondary-actions">
+      <!-- private:start -->
+      <button class="quiet" id="gta-browse" type="button">电台目录</button>
+      <button class="quiet" id="import-open" type="button">管理录音与字幕</button>
+
+      <!-- private:end -->
+      <button class="quiet" id="station-details-open" type="button" hidden>当前电台曲目</button>
+      <button class="quiet" id="stop-radio" type="button">停止收听</button>
+      <!-- private:start -->
+      <button class="quiet" id="diagnose-audio" type="button">测试本机音频兼容性</button>
+      <!-- private:end -->
+    </div>
+    <!-- private:start -->
+    <p class="hint" id="audio-diagnostic-result" role="status"></p>
+    <!-- private:end -->
+  </dialog>
+  <!-- private:start -->
+  <dialog id="import">
+    <form method="dialog" class="dialog-close"><button class="icon" aria-label="关闭">×</button></form>
+    <h2>电台素材</h2>
+    <details id="offline-pack-section">
+      <summary>打开独立离线资源包</summary>
+      <div class="secondary-actions">
+        <button class="quiet" id="pick-folder" type="button" hidden>选择并记住目录</button>
+        <button class="quiet" id="restore-folder" type="button" hidden>重新连接上次的目录</button>
+        <button class="quiet" id="disconnect-folder" type="button" hidden>断开本地目录</button>
+      </div>
+      <form class="stack nested" id="mount-pack">
+        <label>已解压的资源包目录<input type="file" id="pack-folder" webkitdirectory multiple required></label>
+        <p class="hint">选择含 manifest.json 的媒体包目录，或含 radio/ 的 ViceFM 文件夹。应用从原位置读取资源。</p>
+        <button class="quiet" type="submit">挂载资源包</button>
+      </form>
+    </details>
+    <details>
+      <summary>导入单个电台</summary>
+      <form id="add-station" class="stack nested">
+        <label>电台名<input id="new-name" type="text" maxlength="60" required></label>
+        <label>整台录音<input id="new-audio" type="file" accept="audio/*,.mp3,.m4a,.aac,.ogg,.wav,.flac,.opus,.webm" required></label>
+        <label>滚动歌词<input id="new-lyrics" type="file" accept=".lrc,.srt,.vtt,.json"></label>
+        <label>串场字幕<input id="new-dj" type="file" accept=".lrc,.srt,.vtt,.json"></label>
+        <label>广告字幕<input id="new-ads" type="file" accept=".lrc,.srt,.vtt,.json"></label>
+        <label>节目字幕<input id="new-program" type="file" accept=".lrc,.srt,.vtt,.json"></label>
+        <p class="hint">字幕时间从整台录音的开头算起。双语文件可把中文与原文放在同一时间段。也可在下方给已导入的电台补字幕。</p>
+        <button class="action" type="submit">添加录音</button>
+      </form>
+    </details>
+    <details id="gta-library">
+      <summary>电台目录与批量导入 <span id="gta-count" class="summary-count"></span></summary>
+      <form class="stack nested" id="add-gta-batch">
+        <label>录音与字幕<input id="gta-files" type="file" multiple required accept="audio/*,.mp3,.m4a,.aac,.ogg,.wav,.flac,.opus,.webm,.lrc,.srt,.vtt,.json"></label>
+        <p class="hint">用目录里的 ID 或电台名命名文件。如 flash-fm.m4a、flash-fm.lyrics.lrc、flash-fm.dj.json 和 flash-fm.ads.srt。字幕从同一版整台录音的开头计时。</p>
+        <button class="quiet" type="submit">匹配并导入</button>
+        <p id="gta-result" class="hint" role="status"></p>
+      </form>
+      <ul class="gta-catalog" id="gta-catalog" aria-label="电台导入状态"></ul>
+    </details>
+    <details>
+      <summary>更新当前电台字幕</summary>
+      <form class="stack nested" id="add-captions">
+        <label>歌词<input id="edit-lyrics" type="file" accept=".lrc,.srt,.vtt,.json"></label>
+        <label>串场字幕<input id="edit-dj" type="file" accept=".lrc,.srt,.vtt,.json"></label>
+        <label>广告字幕<input id="edit-ads" type="file" accept=".lrc,.srt,.vtt,.json"></label>
+        <label>节目字幕<input id="edit-program" type="file" accept=".lrc,.srt,.vtt,.json"></label>
+        <button class="quiet" type="submit">更新选中的字幕</button>
+        <button type="button" class="quiet danger" id="delete-station">移除当前导入电台</button>
+      </form>
+    </details>
+    <details>
+      <summary>在线音源与离线保存</summary>
+      <form class="stack nested" id="add-manifest">
+        <label>清单地址<input id="manifest-url" type="url" placeholder="https://…/manifest.json"></label>
+        <label>或选择清单文件<input id="manifest-file" type="file" accept=".json,application/json"></label>
+        <p class="hint">一份 Media Manifest 可配置多个电台。跨域音源需支持 CORS 和 HTTP Range。导入本地媒体包请使用上方目录选项。</p>
+        <button class="quiet" type="submit">读取清单</button>
+        <button class="quiet" id="save-recording" type="button" hidden>保存当前录音到此设备</button>
+        <button class="quiet" id="remove-download" type="button" hidden>移除当前台的离线副本</button>
+      </form>
+    </details>
+    <details>
+      <summary>从 LRCLIB 查找单曲歌词</summary>
+      <form class="stack nested" id="find-lyrics">
+        <label>歌名<input id="song-title" type="text" required></label>
+        <label>歌手<input id="song-artist" type="text" required></label>
+        <label>歌曲在电台录音中的起点（秒）<input id="song-start" type="number" step=".1" min="0" required></label>
+        <label>该版本的曲长（秒）<input id="song-length" type="number" min="1" step=".1" required></label>
+        <p class="hint">只请求歌曲信息和对应版本的歌词。找到后按你填的起点对齐到当前电台。</p>
+        <button class="quiet" type="submit">查找并加入</button>
+      </form>
+    </details>
+    <p id="import-status" class="hint" role="status"></p>
+  </dialog>
+  <!-- private:end -->
+</body>
+</html>
