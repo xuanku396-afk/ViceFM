@@ -18,7 +18,7 @@ The player uses browser-native ES modules, CSS and Web Audio. GitHub Pages serve
 
 ## Develop and deploy
 
-A maintainer with the private media library can preview the public listener through two loopback origins. Chrome is the reference browser for the existing Opus recordings.
+A maintainer with the private media library can preview the public listener through two loopback origins. Chrome uses native Opus playback. On Safari with Opus WebCodecs support, v0.1.1 uses indexed byte ranges for accurate seeking and restores smooth blur in the station selector. After a new PWA update installs, reload the site or reopen the installed app. [Release notes](https://github.com/xuanku396-afk/ViceFM/releases/tag/v0.1.1)
 
 ```sh
 ./Start-ViceFM.command --preview ../ViceFM

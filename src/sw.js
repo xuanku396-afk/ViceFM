@@ -11,7 +11,7 @@ let cacheWrites = Promise.resolve();
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(SHELL_CACHE).then(cache => cache.addAll(
     [...shellURLs].map(url => new Request(url, { cache: "reload" })),
-  )));
+  )).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", event => {
@@ -61,7 +61,7 @@ self.addEventListener("fetch", event => {
       request.destination === "audio" || request.headers.has("Range") ||
       /\.(?:m4a|aac|ogg|opus|mp3|wav|flac|webm)$/i.test(url.pathname)) return;
   if (request.mode === "navigate") {
-    // Serve a coherent shell until all tabs of the previous release close.
+    // The activated worker serves the new shell on the next navigation.
     event.respondWith(caches.open(SHELL_CACHE).then(async cache => await cache.match(index) ?? fetch(request)));
   } else if (shellURLs.has(url.href)) {
     event.respondWith(caches.open(SHELL_CACHE).then(async cache => await cache.match(request) ?? fetch(request)));

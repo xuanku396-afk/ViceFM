@@ -18,7 +18,7 @@ GitHub Pages 提供原生 ES Modules、CSS 和内置 Media Manifest。录音、�
 
 ## 本地开发与部署
 
-已有私人库的维护者可通过两个回环源预览公开界面。现有 Opus 录音以 Chrome 为主要验收环境。
+已有私人库的维护者可通过两个回环源预览公开界面。Chrome 使用原生 Opus 播放。v0.1.1 在支持 Opus WebCodecs 的 Safari 中修复录音定位与选台背景虚化。PWA 安装更新后，刷新网页或重新打开已安装应用即可使用新版。[发行说明](https://github.com/xuanku396-afk/ViceFM/releases/tag/v0.1.1)
 
 ```sh
 ./Start-ViceFM.command --preview ../ViceFM
