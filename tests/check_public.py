@@ -127,9 +127,23 @@ def inspect_catalog(page):
         'buttons => buttons.map(button => [button.dataset.station, button.ariaLabel])'
     ) == [["gta-vi:" + station["id"], station["name"]] for station in catalog]
     expect(page.locator("input[type=file], #import, #import-open, #gta-browse, #add-manifest, #find-lyrics")).to_have_count(0)
-    page.locator("#settings-open").click()
+    brand = page.locator("#settings-open")
+    brand.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#settings-menu > .settings-row")).to_have_count(6)
+    expect(page.locator("#settings select, #settings input")).to_have_count(0)
     expect(page.locator("#station-details-open")).to_be_visible()
-    page.locator("#settings .dialog-close button").click()
+    expect(page.locator('[data-setting="language"]')).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#language-value")).to_have_text("中文优先")
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("ArrowDown")
+    for label in ("仅歌词", "仅节目", "关闭", "全部"):
+        page.keyboard.press("ArrowRight")
+        expect(page.locator("#content-value")).to_have_text(label)
+    page.keyboard.press("Escape")
+    expect(page.locator("#settings")).not_to_be_visible()
+    expect(brand).to_be_focused()
 
 
 def verify_range(page, variant):

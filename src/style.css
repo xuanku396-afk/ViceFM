@@ -99,28 +99,29 @@ button, select, summary, input::file-selector-button { -webkit-tap-highlight-col
 }
 .brand {
   display: inline-flex;
-  gap: 9px;
+  gap: 8px;
   align-items: center;
   min-height: 53px;
   padding: 0;
   background: transparent;
-  border-radius: 6px;
-  transition: opacity .14s ease;
+  cursor: inherit;
 }
 .brand-glyph {
   width: 28px;
   height: 27px;
-  background: linear-gradient(160deg, #ffdbb0, #f193b7 57%, #a67bea);
-  clip-path: polygon(0 11%, 30% 11%, 55% 60%, 73% 31%, 100% 31%, 58% 100%, 48% 100%);
+  flex: none;
+  transform: translateY(-1px);
 }
 .wordmark {
   font-size: clamp(25px, 2.67vw, 38px);
   font-weight: 800;
   line-height: 1;
-  letter-spacing: -.075em;
+  letter-spacing: -.07em;
   white-space: nowrap;
+  transform: translateY(-.5px);
 }
-.wordmark > span { margin-inline-start: .065em; color: #f8b8ce; font-size: .75em; letter-spacing: -.035em; }
+.wordmark > span { margin-inline-start: .055em; color: #f8b8ce; font-size: .77em; letter-spacing: -.045em; }
+.brand:focus-visible { outline: none; opacity: .73; }
 
 @property --station-ring-unit {
   syntax: "<number>";
@@ -349,7 +350,7 @@ body.is-tuning .station-copy { opacity: var(--label-opacity, 0); }
 }
 @media (hover: hover) and (pointer: fine) {
   .station:hover :is(.station-face, .station-ring) { opacity: .85; }
-  .brand:hover, .on-air-button:not([aria-disabled="true"]):hover { opacity: .8; }
+  .on-air-button:not([aria-disabled="true"]):hover { opacity: .8; }
   .quiet:not(:disabled):hover, .icon:not(:disabled):hover, select:hover, summary:hover,
   input::file-selector-button:hover { background-color: var(--hover); color: var(--ink); }
   .action:hover { background-color: #f8d3e6; }
@@ -362,7 +363,7 @@ input::file-selector-button:active, .touch-pressed:not(:disabled) {
 .station:is(:active, .touch-pressed) :is(.station-face, .station-ring) { opacity: .76; }
 .on-air-button[aria-disabled="true"] { cursor: default; }
 .station.touch-pressed, .brand.touch-pressed, .on-air-button.touch-pressed { background-color: transparent; }
-.brand:active, .brand.touch-pressed, .on-air-button:active, .on-air-button.touch-pressed { opacity: .73; transition-duration: 0ms; }
+.on-air-button:active, .on-air-button.touch-pressed { opacity: .73; transition-duration: 0ms; }
 
 dialog {
   width: min(550px, calc(100% - 24px));
@@ -377,6 +378,109 @@ dialog {
 }
 dialog::backdrop { background: #160e25c9; }
 dialog h2 { margin: 0 0 16px; font-size: 24px; font-weight: 800; letter-spacing: -.04em; }
+#settings {
+  width: min(440px, calc(100% - 32px));
+  max-height: calc(100dvh - 28px);
+  padding: 16px clamp(10px, 3.5vw, 22px) 20px;
+  background: rgba(32, 19, 47, .48);
+  border: 0;
+  border-radius: 16px;
+  box-shadow: 0 8px 30px #120a2233;
+  opacity: 0;
+  transform: translateY(7px);
+  transition: opacity 220ms ease, transform 220ms ease;
+}
+#settings::backdrop {
+  background: #160e2540;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+#settings.is-entered, #settings.is-entered::backdrop { opacity: 1; }
+#settings.is-entered { transform: none; }
+body:has(#settings[open]) > .artwork { transition: filter 220ms ease; }
+body:has(#settings.is-entered) > .artwork { filter: blur(24px); }
+.settings-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline-start: 12px;
+  margin-bottom: 7px;
+}
+.settings-header h2 { flex: 1; margin: 0; font-size: 20px; font-weight: 750; }
+.settings-header h2:focus { outline: none; }
+.settings-header-button {
+  min-height: 44px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: transparent;
+  color: #e3cce4;
+  font-size: 12px;
+}
+.settings-close { width: 44px; padding: 0; font-size: 23px; line-height: 1; }
+.settings-row {
+  width: 100%;
+  min-height: 50px;
+  padding-inline: 12px;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+  font-size: 15px;
+  font-weight: 640;
+  transition: background-color 140ms ease;
+}
+.settings-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px minmax(5em, auto) 44px;
+  align-items: center;
+  padding-inline-end: 0;
+  touch-action: manipulation;
+}
+.settings-value { color: #efcee7; text-align: center; font-weight: 550; font-variant-numeric: tabular-nums; }
+.settings-choice > button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: transparent;
+  border-radius: 7px;
+  color: #eac6ef;
+  opacity: var(--settings-arrow-opacity, 0);
+  pointer-events: var(--settings-arrow-pointer, none);
+}
+.settings-choice > button::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.settings-choice > button[data-direction="-1"]::after { transform: rotate(225deg); }
+#settings :is(.settings-row, .settings-header-button, .settings-choice > button):focus-visible {
+  outline: none;
+  background-color: #eabcf029;
+}
+.settings-choice:focus-visible, .settings-choice:has(button:focus-visible) {
+  --settings-arrow-opacity: 1;
+  --settings-arrow-pointer: auto;
+}
+@media (hover: hover) {
+  .settings-row:not(:disabled):hover, .settings-header-button:hover { background-color: #eabcf01c; }
+  .settings-choice:hover { --settings-arrow-opacity: 1; --settings-arrow-pointer: auto; }
+  .settings-choice > button:hover { background-color: #eabcf022; }
+}
+@media (any-pointer: coarse) {
+  .settings-choice:focus-within {
+    --settings-arrow-opacity: 1;
+    --settings-arrow-pointer: auto;
+    background-color: #eabcf029;
+  }
+}
+#settings-tools .hint { margin: 8px 12px 0; }
+.settings-action { display: block; }
+.settings-action:not(:disabled):active, .settings-choice > button:active { background-color: #eabcf02d; }
 .dialog-close { float: right; margin: -4px 0 0 8px; }
 .dialog-close button { width: 44px; font-size: 22px; line-height: 1; }
 .stack { display: grid; gap: 11px; }
@@ -451,6 +555,7 @@ button:disabled, input:disabled { opacity: .58; cursor: default; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
+  #settings::backdrop { transition-duration: 0ms; }
   .station-fallback { transition-delay: 0ms; }
 }
 

@@ -227,7 +227,7 @@ function syncSelection() {
     $("save-recording").hidden = !active.url || Boolean(active.blob);
     $("remove-download").hidden = !active.cachedKey;
   }
-  $("offset").value = settings.offsets[active.id] ?? 0;
+  renderSettings();
 }
 
 function clearCaption() {
@@ -570,9 +570,132 @@ function render() {
       else if (button.hasAttribute("aria-current")) button.removeAttribute("aria-current");
     }
   }
-  $("mode").value = settings.mode;
   renderCaption(playback, station);
 }
+
+const settingsDialog = $("settings");
+const settingsMenu = $("settings-menu");
+const settingsLabels = {
+  language: { both: "双语", zh: "中文优先", en: "原文", off: "关闭" },
+  mode: { live: "连续电台", resume: "断点续播" },
+};
+const captionModes = [
+  { lyrics: true, dj: true, label: "全部" },
+  { lyrics: true, dj: false, label: "仅歌词" },
+  { lyrics: false, dj: true, label: "仅节目" },
+  { lyrics: false, dj: false, label: "关闭" },
+];
+
+function captionModeIndex() {
+  return captionModes.findIndex(mode => mode.lyrics === Boolean(settings.lyrics) && mode.dj === Boolean(settings.dj));
+}
+
+function captionOffset() {
+  return Number(settings.offsets[active?.id]) || 0;
+}
+
+function renderSettings() {
+  setText($("language-value"), settingsLabels.language[settings.language]);
+  setText($("content-value"), captionModes[captionModeIndex()].label);
+  setText($("mode-value"), settingsLabels.mode[settings.mode]);
+  const offset = captionOffset();
+  setText($("offset-value"), (offset > 0 ? "+" : "") + offset.toFixed(1) + " 秒");
+}
+
+function changeSetting(field, direction, coarse = false) {
+  if (field === "offset") {
+    if (!active) return;
+    const offset = Math.round((captionOffset() + direction * (coarse ? 1 : .1)) * 10) / 10;
+    settings.offsets[active.id] = Math.min(60, Math.max(-60, offset));
+  } else if (field === "content") {
+    const mode = captionModes[(captionModeIndex() + direction + captionModes.length) % captionModes.length];
+    settings.lyrics = mode.lyrics;
+    settings.dj = mode.dj;
+  } else {
+    const options = Object.keys(settingsLabels[field]);
+    const next = options[(options.indexOf(settings[field]) + direction + options.length) % options.length];
+    if (field === "mode") {
+      setMode(next);
+      renderSettings();
+      return;
+    }
+    settings.language = next;
+  }
+  saveSettings();
+  renderSettings();
+  renderCaption();
+}
+
+function setSettingsTools(open) {
+  if (!privateEdition) return;
+  settingsMenu.hidden = open;
+  $("settings-tools").hidden = !open;
+  setText($("settings-title"), open ? "本机工具" : "设置");
+  setText($("settings-tools-open"), open ? "返回" : "本机工具");
+}
+
+async function closeSettings() {
+  if (!settingsDialog.classList.contains("is-entered")) return false;
+  settingsDialog.classList.remove("is-entered");
+  await Promise.allSettled(settingsDialog.getAnimations().map(animation => animation.finished));
+  settingsDialog.close();
+  return true;
+}
+
+function outsideSettings(event) {
+  const { left, right, top, bottom } = settingsDialog.getBoundingClientRect();
+  return event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom;
+}
+
+let pressedBackdrop = false;
+$("settings-open").addEventListener("click", event => {
+  if (settingsDialog.open) return;
+  pressedBackdrop = false;
+  setSettingsTools(false);
+  renderSettings();
+  settingsDialog.showModal();
+  settingsDialog.getBoundingClientRect();
+  settingsDialog.classList.add("is-entered");
+  if (event.detail === 0) settingsMenu.firstElementChild.focus();
+});
+$("settings-close").addEventListener("click", closeSettings);
+settingsDialog.addEventListener("cancel", event => {
+  event.preventDefault();
+  closeSettings();
+});
+settingsDialog.addEventListener("pointerdown", event => {
+  pressedBackdrop = event.target === settingsDialog && outsideSettings(event);
+});
+settingsDialog.addEventListener("click", event => {
+  if (pressedBackdrop && event.target === settingsDialog && outsideSettings(event)) closeSettings();
+  pressedBackdrop = false;
+});
+settingsDialog.addEventListener("keydown", event => {
+  if (settingsMenu.hidden || event.altKey || event.ctrlKey || event.metaKey) return;
+  const row = event.target.closest(".settings-row");
+  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    event.preventDefault();
+    const rows = [...settingsMenu.querySelectorAll(".settings-row:not(:disabled)")];
+    const current = rows.indexOf(row);
+    const next = event.key === "ArrowDown" ? current + 1 : current < 0 ? rows.length - 1 : current - 1;
+    rows[(next + rows.length) % rows.length].focus();
+  } else if (row?.dataset.setting && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
+    event.preventDefault();
+    changeSetting(row.dataset.setting, event.key === "ArrowLeft" ? -1 : 1, event.shiftKey);
+  }
+});
+settingsMenu.addEventListener("click", event => {
+  const row = event.target.closest(".settings-choice");
+  if (!row) return;
+  row.focus({ preventScroll: true });
+  const direction = event.target.closest("[data-direction]")?.dataset.direction;
+  if (direction) changeSetting(row.dataset.setting, Number(direction));
+});
+$("settings-tools-open")?.addEventListener("click", event => {
+  const open = !$("settings-menu").hidden;
+  setSettingsTools(open);
+  (open ? $("gta-browse") : event.currentTarget).focus();
+});
 
 window.addEventListener("pagehide", () => {
   remember();
@@ -583,8 +706,8 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) render();
 });
 
-$("gta-browse")?.addEventListener("click", () => {
-  $("settings").close();
+$("gta-browse")?.addEventListener("click", async () => {
+  if (!await closeSettings()) return;
   $("gta-library").open = true;
   $("import").showModal();
 });
@@ -614,7 +737,7 @@ $("diagnose-audio")?.addEventListener("click", async event => {
 });
 $("stop-radio").addEventListener("click", () => {
   pause();
-  $("settings").close();
+  closeSettings();
 });
 $("gta-track-list").addEventListener("click", event => {
   const button = event.target.closest("button[data-start]");
@@ -631,39 +754,14 @@ $("gta-catalog")?.addEventListener("click", event => {
     station.catalogId === button.dataset.reference));
 });
 
-$("mode").addEventListener("change", event => setMode(event.target.value));
-$("settings-open").addEventListener("click", () => $("settings").showModal());
-if (!privateEdition) {
-  $("station-details-open").hidden = false;
-  $("station-details-open").addEventListener("click", () => {
-    $("settings").close();
-    openStationDetails();
-  });
-}
-$("import-open")?.addEventListener("click", () => {
-  $("settings").close();
+$("station-details-open").addEventListener("click", async () => {
+  if (await closeSettings()) openStationDetails();
+});
+$("import-open")?.addEventListener("click", async () => {
+  if (!await closeSettings()) return;
   $("import-status").textContent = "";
   $("import").showModal();
 });
-$("language").value = settings.language;
-$("lyrics-enabled").checked = settings.lyrics;
-$("dj-enabled").checked = settings.dj;
-for (const [id, field] of [["language", "language"], ["lyrics-enabled", "lyrics"], ["dj-enabled", "dj"]]) {
-  $(id).addEventListener("change", event => {
-    settings[field] = field === "language" ? event.target.value : event.target.checked;
-    saveSettings();
-    renderCaption();
-  });
-}
-$("offset").addEventListener("change", event => {
-  if (!active) return;
-  const offset = Math.min(60, Math.max(-60, Number(event.target.value) || 0));
-  settings.offsets[active.id] = offset;
-  event.target.value = offset;
-  saveSettings();
-  renderCaption();
-});
-
 if ("mediaSession" in navigator) {
   for (const [name, handler] of [
     ["play", start], ["pause", pause], ["previoustrack", () => step(-1)], ["nexttrack", () => step(1)],

@@ -19,8 +19,13 @@
     <div class="tune-veil"></div>
   </div>
   <header class="masthead">
-    <button class="brand" id="settings-open" type="button" aria-label="ViceFM 设置" title="ViceFM 设置">
-      <span class="brand-glyph" aria-hidden="true"></span>
+    <button class="brand" id="settings-open" type="button" aria-label="ViceFM 设置" aria-haspopup="dialog">
+      <svg class="brand-glyph" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <defs><linearGradient id="vice-mark-color" x1="20%" y1="0%" x2="55%" y2="100%">
+          <stop stop-color="#ffe2c9"/><stop offset=".58" stop-color="#f4a8c0"/><stop offset="1" stop-color="#d798ca"/>
+        </linearGradient></defs>
+        <path fill="url(#vice-mark-color)" d="M0 11H30L55 60 73 31H100L58 100H48Z"/>
+      </svg>
       <span class="wordmark">Vice<span>FM</span></span>
     </button>
   </header>
@@ -56,31 +61,49 @@
     <p class="hint" id="gta-track-hint"></p>
     <ol id="gta-track-list" class="gta-track-list" aria-label="曲目单"></ol>
   </dialog>
-  <dialog id="settings">
-    <form method="dialog" class="dialog-close"><button class="icon" aria-label="关闭">×</button></form>
-    <h2>设置</h2>
-    <div class="stack">
-      <label>字幕语言<select id="language"><option value="both">双语</option><option value="zh">中文优先</option><option value="en">原文</option><option value="off">关闭</option></select></label>
-      <label>切台进度<select id="mode"><option value="live">连续电台</option><option value="resume">断点续播</option></select></label>
-      <label>字幕时间微调（秒）<input id="offset" type="number" step=".1" min="-60" max="60" value="0"></label>
-      <p class="hint">正值会让当前电台的字幕提前显示。</p>
-      <label class="checkbox"><input type="checkbox" id="lyrics-enabled" checked> 显示歌词</label>
-      <label class="checkbox"><input type="checkbox" id="dj-enabled" checked> 显示串场、广告和节目字幕</label>
-    </div>
-    <div class="secondary-actions">
+  <dialog id="settings" aria-labelledby="settings-title">
+    <header class="settings-header">
+      <h2 id="settings-title" tabindex="-1" autofocus>设置</h2>
       <!-- private:start -->
-      <button class="quiet" id="gta-browse" type="button">电台目录</button>
-      <button class="quiet" id="import-open" type="button">管理录音与字幕</button>
-
+      <button class="settings-header-button" id="settings-tools-open" type="button">本机工具</button>
       <!-- private:end -->
-      <button class="quiet" id="station-details-open" type="button" hidden>当前电台曲目</button>
-      <button class="quiet" id="stop-radio" type="button">停止收听</button>
-      <!-- private:start -->
-      <button class="quiet" id="diagnose-audio" type="button">测试本机音频兼容性</button>
-      <!-- private:end -->
+      <button class="settings-header-button settings-close" id="settings-close" type="button" aria-label="关闭设置">×</button>
+    </header>
+    <div id="settings-menu">
+      <div class="settings-row settings-choice" data-setting="language" tabindex="0" role="group" aria-labelledby="language-label" aria-describedby="language-value">
+        <span id="language-label">字幕语言</span>
+        <button type="button" tabindex="-1" data-direction="-1" aria-label="上一个字幕语言选项"></button>
+        <output id="language-value" class="settings-value"></output>
+        <button type="button" tabindex="-1" data-direction="1" aria-label="下一个字幕语言选项"></button>
+      </div>
+      <div class="settings-row settings-choice" data-setting="content" tabindex="0" role="group" aria-labelledby="content-label" aria-describedby="content-value">
+        <span id="content-label">字幕内容</span>
+        <button type="button" tabindex="-1" data-direction="-1" aria-label="上一个字幕内容选项"></button>
+        <output id="content-value" class="settings-value"></output>
+        <button type="button" tabindex="-1" data-direction="1" aria-label="下一个字幕内容选项"></button>
+      </div>
+      <div class="settings-row settings-choice" data-setting="mode" tabindex="0" role="group" aria-labelledby="mode-label" aria-describedby="mode-value">
+        <span id="mode-label">播放模式</span>
+        <button type="button" tabindex="-1" data-direction="-1" aria-label="上一个播放模式"></button>
+        <output id="mode-value" class="settings-value"></output>
+        <button type="button" tabindex="-1" data-direction="1" aria-label="下一个播放模式"></button>
+      </div>
+      <div class="settings-row settings-choice" data-setting="offset" tabindex="0" role="group" aria-labelledby="offset-label" aria-describedby="offset-value">
+        <span id="offset-label">字幕同步</span>
+        <button type="button" tabindex="-1" data-direction="-1" aria-label="字幕延后 0.1 秒"></button>
+        <output id="offset-value" class="settings-value"></output>
+        <button type="button" tabindex="-1" data-direction="1" aria-label="字幕提前 0.1 秒"></button>
+      </div>
+      <button class="settings-row settings-action" id="station-details-open" type="button">当前电台曲目</button>
+      <button class="settings-row settings-action" id="stop-radio" type="button">停止收听</button>
     </div>
     <!-- private:start -->
-    <p class="hint" id="audio-diagnostic-result" role="status"></p>
+    <div id="settings-tools" hidden>
+      <button class="settings-row settings-action" id="gta-browse" type="button">电台目录</button>
+      <button class="settings-row settings-action" id="import-open" type="button">管理录音与字幕</button>
+      <button class="settings-row settings-action" id="diagnose-audio" type="button">测试本机音频兼容性</button>
+      <p class="hint" id="audio-diagnostic-result" role="status"></p>
+    </div>
     <!-- private:end -->
   </dialog>
   <!-- private:start -->
