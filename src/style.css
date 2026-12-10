@@ -327,9 +327,16 @@ body.is-tuning .station-copy { opacity: var(--label-opacity, 0); }
 .signal-status.is-visible { opacity: 1; }
 .meter { display: flex; align-items: center; gap: 3px; height: 25px; color: #ffd1c2; opacity: .31; transition: opacity .14s ease; }
 .meter.is-playing { opacity: .94; }
-.meter i { display: block; width: 2px; height: 22px; background: currentColor; border-radius: 2px; --meter-rest: .17; transform: scaleY(var(--meter-rest)); }
-.meter i:nth-child(3n) { --meter-rest: .28; }
-.meter i:nth-child(4n) { --meter-rest: .39; }
+.meter i {
+  display: block;
+  width: 2px;
+  height: 46px;
+  background: currentColor;
+  border-radius: 2px;
+  --meter-rest: .06521739;
+  transform: scaleY(var(--meter-rest));
+  transform-origin: center;
+}
 .is-tuning .masthead, .is-tuning .radio-status { pointer-events: none; }
 
 .quiet, .icon, select, summary, input::file-selector-button {

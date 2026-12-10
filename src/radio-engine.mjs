@@ -84,8 +84,9 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
         const Audio = window.AudioContext || window.webkitAudioContext;
         context = new Audio();
         analyser = context.createAnalyser();
-        analyser.fftSize = 256;
-        analyser.smoothingTimeConstant = .73;
+        analyser.fftSize = 2048;
+        analyser.smoothingTimeConstant = 0;
+        analyser.maxDecibels = -12;
         bus = context.createGain();
         bus.connect(analyser);
         analyser.connect(context.destination);

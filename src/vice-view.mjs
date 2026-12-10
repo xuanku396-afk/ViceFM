@@ -381,56 +381,100 @@ export function formatCaption(value = "") {
   ).filter(line => line && !emptyCaption.test(line)).join("\n");
 }
 
+function meterBands(analyser, count) {
+  const hzPerBin = analyser.context.sampleRate / analyser.fftSize;
+  const high = Math.min(12500, analyser.context.sampleRate / 2);
+  const edge = index => 42 * (high / 42) ** (index / count) / hzPerBin;
+  return Array.from({ length: count }, (_, index) => {
+    const low = edge(index);
+    const high = edge(index + 1);
+    const first = Math.floor(low + .5);
+    const last = Math.min(analyser.frequencyBinCount - 1, Math.ceil(high - .5));
+    // Share edge bins in proportion to their overlap with each logarithmic band.
+    const weights = Array.from({ length: last - first + 1 }, (_, i) =>
+      Math.min(high, first + i + .5) - Math.max(low, first + i - .5));
+    return { first, weights, width: weights.reduce((sum, weight) => sum + weight, 0) };
+  });
+}
+
 export function createMeter(radio, container) {
   const bars = [...container.children];
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  const bins = new Uint8Array(128);
-  const rest = bars.map(bar => Number(getComputedStyle(bar).getPropertyValue("--meter-rest")));
-  const values = [...rest];
+  const rest = Number(getComputedStyle(bars[0]).getPropertyValue("--meter-rest"));
+  const envelopes = new Float32Array(bars.length);
+  const energy = new Float32Array(bars.length);
+  const drawn = new Float32Array(bars.length);
+  const amplitudes = new Float32Array(256);
+  let source;
+  let bins, bands;
+  let reference = 0;
   let playing = false;
   let frame = 0;
   let lastFrame = 0;
 
   function reset() {
     cancelAnimationFrame(frame);
-    frame = 0;
-    lastFrame = 0;
-    for (let index = 0; index < bars.length; index += 1) {
-      values[index] = rest[index];
-      bars[index].style.removeProperty("transform");
+    frame = lastFrame = reference = 0;
+    envelopes.fill(0);
+    drawn.fill(0);
+    for (const bar of bars) bar.style.removeProperty("transform");
+  }
+
+  function readSpectrum(analyser) {
+    if (analyser !== source) {
+      source = analyser;
+      bins = new Uint8Array(analyser.frequencyBinCount);
+      bands = meterBands(analyser, bars.length);
+      const { minDecibels, maxDecibels } = analyser;
+      for (let bin = 1; bin < amplitudes.length; bin += 1) {
+        const db = minDecibels + bin / 255 * (maxDecibels - minDecibels);
+        amplitudes[bin] = db < -81 ? 0 : 10 ** (db / 20);
+      }
     }
+    analyser.getByteFrequencyData(bins);
+    let peak = 0;
+    for (let index = 0; index < bars.length; index += 1) {
+      const { first, weights, width } = bands[index];
+      let power = 0;
+      let localPeak = 0;
+      for (let bin = 0; bin < weights.length; bin += 1) {
+        const value = amplitudes[bins[first + bin]];
+        power += value * value * weights[bin];
+        localPeak = Math.max(localPeak, value);
+      }
+      energy[index] = .65 * Math.sqrt(power / width) + .35 * localPeak;
+      peak = Math.max(peak, energy[index]);
+    }
+    return peak;
   }
 
   function render(now) {
     frame = 0;
-    if (motion.matches) return;
-    const elapsed = now - lastFrame;
-    if (elapsed < 24) {
-      frame = requestAnimationFrame(render);
+    if (motion.matches) {
+      reset();
       return;
     }
+    const elapsed = lastFrame ? Math.min(now - lastFrame, 64) : 16.7;
     lastFrame = now;
     const { analyser } = radio;
-    if (playing && analyser) analyser.getByteFrequencyData(bins);
-    else bins.fill(0);
+    const peak = playing && analyser ? readSpectrum(analyser) : 0;
+    reference += (peak - reference) * (1 - Math.exp(-elapsed / (peak > reference ? 240 : 1250)));
+    const gain = 1 / Math.max(.0025, reference);
+    const bassAttack = 1 - Math.exp(-elapsed / 33);
+    const attack = 1 - Math.exp(-elapsed / 43);
+    const release = 1 - Math.exp(-elapsed / 150);
     let moving = playing;
     for (let index = 0; index < bars.length; index += 1) {
-      const first = Math.max(1, Math.floor(1.48 ** index));
-      const last = Math.min(bins.length, Math.max(first + 1, Math.floor(1.48 ** (index + 1))));
-      let total = 0;
-      for (let bin = first; bin < last; bin += 1) total += bins[bin];
-      const energy = Math.pow(Math.max(0, total / (last - first) - 6) / 249, 1.24);
-      const drive = .83 * (first <= 3 ? 1.45 : 1.35) * energy;
-      // Compress peaks softly to preserve headroom without flattening the beat.
-      const ceiling = .94 - rest[index];
-      const knee = .65 * ceiling;
-      const lift = drive <= knee ? drive
-        : ceiling - (ceiling - knee) * Math.exp(-(drive - knee) / (ceiling - knee));
-      const target = rest[index] + lift;
-      const time = target > values[index] ? 52 : 135;
-      values[index] += (target - values[index]) * (1 - Math.exp(-Math.min(elapsed, 80) / time));
-      if (Math.abs(values[index] - rest[index]) > .002) moving = true;
-      bars[index].style.transform = "scaleY(" + values[index].toFixed(3) + ")";
+      const drive = peak ? energy[index] * gain : 0;
+      const target = 1 - Math.exp(-1.4 * drive ** .74);
+      const envelope = envelopes[index];
+      const response = target > envelope ? (index < 3 ? bassAttack : attack) : release;
+      const lift = envelopes[index] = envelope + (target - envelope) * response;
+      if (lift > .003) moving = true;
+      if (Math.abs(lift - drawn[index]) >= .003) {
+        drawn[index] = lift;
+        bars[index].style.transform = "scaleY(" + (rest + (1 - rest) * lift).toFixed(3) + ")";
+      }
     }
     if (moving) frame = requestAnimationFrame(render);
     else reset();
