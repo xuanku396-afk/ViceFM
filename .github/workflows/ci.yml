@@ -25,5 +25,6 @@ jobs:
         run: |
           node tests/check_digest.mjs
           node tests/check_network.mjs
+          node tests/check_audio_session.mjs
           python tools/audit_release.py --source-only --history
           python tests/check_public.py

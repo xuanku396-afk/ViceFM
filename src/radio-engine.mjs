@@ -17,6 +17,36 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
   const limitedWarmup = preload === "metadata";
   const warmFailures = new Map();
 
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  let previousSessionType;
+
+  function updateAudioSession(playing) {
+    if (!ios) return;
+    try {
+      const session = navigator.audioSession;
+      if (typeof session?.type !== "string") return;
+      if (playing && session.type !== "playback") {
+        const previous = session.type;
+        session.type = "playback";
+        previousSessionType ??= previous;
+      } else if (!playing && previousSessionType !== undefined) {
+        if (session.type === "playback") session.type = previousSessionType;
+        previousSessionType = undefined;
+      }
+    } catch {
+      // Playback can continue when the browser restricts the optional API.
+    }
+  }
+
+  if (ios) {
+    const restoreAudioSession = () => {
+      if (!document.hidden && requested) updateAudioSession(true);
+    };
+    document.addEventListener("visibilitychange", restoreAudioSession);
+    window.addEventListener("pageshow", restoreAudioSession);
+  }
+
   const slots = Array.from({ length: poolSize }, () => {
     const media = document.createElement("audio");
     media.loop = true;
@@ -228,6 +258,7 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
     }
     // Restore the still-audible selection after a failed cold tune.
     if (onAir) requested = { slot: onAir, slotId: onAir.id };
+    else updateAudioSession(false);
     onFailure(job.slotId, onAir?.id, reason);
     onChange();
   }
@@ -249,6 +280,7 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
   }
 
   function tune(station, target, choices = audioChoices(station), choice = 0, manual = false) {
+    updateAudioSession(true);
     unlock();
     if (limitedWarmup && choice === 0) warmFailures.delete(station.id);
     const previousRequest = requested?.slot;
@@ -263,7 +295,10 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
       const retiring = slots.find(item => item.retire && item !== onAir);
       if (retiring) { reset(retiring); slot = prepare(station, variant); }
     }
-    if (!slot) return false;
+    if (!slot) {
+      if (!requested && !onAir) updateAudioSession(false);
+      return false;
+    }
     if (previousRequest && previousRequest !== slot && previousRequest !== onAir) reset(previousRequest);
     const wasFading = Boolean(slot.retire);
     clearTimeout(slot.retire);
@@ -322,6 +357,7 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
     requested = undefined;
     onAir = undefined;
     for (const slot of slots) if (slot.id) reset(slot);
+    updateAudioSession(false);
     onChange();
   }
 
