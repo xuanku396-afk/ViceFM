@@ -6,6 +6,7 @@ import subprocess
 import time
 
 BUCKET = "vicefm-media"
+PUBLIC_BUCKET = "vicefm-media-public"
 
 
 class CloudflareError(RuntimeError):
@@ -62,9 +63,9 @@ def account(profile=None):
     raise CloudflareError("Use a cf profile with one authenticated Cloudflare account")
 
 
-def public_domains(profile=None):
-    managed = cf_read("r2", "buckets", "domains", "managed", "get", BUCKET, profile=profile)
-    custom = cf_read("r2", "buckets", "domains", "custom", "list", "--bucket-name", BUCKET, profile=profile)
+def public_domains(profile=None, bucket=BUCKET):
+    managed = cf_read("r2", "buckets", "domains", "managed", "get", bucket, profile=profile)
+    custom = cf_read("r2", "buckets", "domains", "custom", "list", "--bucket-name", bucket, profile=profile)
     if isinstance(custom, dict):
         custom = custom.get("domains")
     if type(managed.get("enabled")) is not bool or not isinstance(custom, list):

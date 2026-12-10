@@ -51,12 +51,12 @@ python3 tests/check_r2_private.py --private-root ../ViceFM --plan "$plan" \
 
 ## 自有域名和 CDN
 
-桶在私有验收期间关闭 `r2.dev`，账户当前没有可绑定的域名。托管开发地址自带 Cloudflare 限流，CDN Cache Rules、WAF 可配置 IP 限流和按主机清除缓存需绑定 Cloudflare 管理的自有域名。 [R2 公共对象](https://developers.cloudflare.com/r2/buckets/public-buckets/) · [托管地址限流](https://developers.cloudflare.com/r2/platform/limits/#rate-limiting-on-managed-public-buckets-through-r2dev)
+`vicefm-media` 保管完整私有媒体库和回退对象。`media.vicefm.dpdns.org` 使用独立的 `vicefm-media-public` Standard 桶，只存放获准公开的对象和对应 Media Manifest。首次发行通过 R2 服务端复制 202 项，原桶保留完整内容。后续只复制经确认且通过校验的增量对象，再发布更新后的清单。两个桶均关闭 `r2.dev`。 [R2 公共对象](https://developers.cloudflare.com/r2/buckets/public-buckets/)
 
-正式发布获准后，在维护者指定的区中配置专用媒体主机。保持 `r2.dev` 关闭。Cloudflare Free 区级规则可按以下配置起步。
+Cloudflare Free 上的生产规则如下。
 
 1. **R2 Object Storage → vicefm-media → Settings → CORS Policy**。生产规则只允许实际 Pages 源，方法 `GET`、`HEAD`，请求头 `Range`、`If-Range`，暴露 `Content-Range`、`Accept-Ranges`、`ETag`、`Retry-After`，预检缓存 3600 秒。完成后刷新受影响的 CDN 缓存。 [R2 CORS](https://developers.cloudflare.com/r2/buckets/cors/)
-2. **Caching → Cache Rules → Create rule**。匹配媒体主机和 `/media/` 前缀，设为 Eligible for cache。带内容哈希的路径可用 7 天边缘 TTL、1 小时浏览器 TTL。对 4xx、5xx 设为不缓存。若规则支持忽略查询字符串，仅对这些匿名哈希对象启用。保留完整 `Content-Length`，确认热、冷请求均返回正确 `206` 和 `Content-Range`。 [缓存规则](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/) · [范围请求](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/#client-side-range-requests)
+2. **Caching → Cache Rules**。媒体主机的 `/media/` 版本化路径启用 7 天边缘缓存，浏览器按对象头缓存 1 小时。错误响应不入边缘缓存。媒体 URL 使用无查询参数版本，WAF 拒绝带查询参数的请求。保留对象长度，确认热、冷请求均返回正确的范围响应。 [缓存规则](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/) · [范围请求](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/#client-side-range-requests)
 3. **Security → Security rules → Rate limiting rules**。Free 套餐支持一条按路径、按 IP、10 秒的规则。匹配 `starts_with(http.request.uri.path, "/media/")`，阈值设为每 IP **1,800 次 / 10 秒**，动作 `Block`，持续 10 秒。规则作用于整个 Zone 的该路径，应确认它由 ViceFM 媒体独占。云端计数按数据中心，包含缓存命中。 [规则可用字段和限制](https://developers.cloudflare.com/waf/rate-limiting-rules/#availability)
 4. 用全新 Chrome 配置在真正的 Pages 地址播放、定位并复测连续切台，结合 **Security → Events** 检查误拦截和 R2 的回源读量。阈值为实测单客户端快速切台峰值留了约 5.5 倍余量，同一出口 IP 仍由多个会话共享。
 
@@ -65,8 +65,8 @@ python3 tests/check_r2_private.py --private-root ../ViceFM --plan "$plan" \
 ## 紧急关闭公网媒体
 
 ```sh
-python3 tools/r2_close_public.py
-python3 tools/r2_close_public.py --apply --account-id ACCOUNT_ID
+python3 tools/r2_close_public.py --bucket vicefm-media-public
+python3 tools/r2_close_public.py --bucket vicefm-media-public --apply --account-id ACCOUNT_ID
 ```
 
 首条命令检查。执行后会关闭托管和自有域名入口、为已挂接的 CDN 主机清缓存，再验证公开域名开关。脚本保留桶和对象。若自动清缓存权限不足，在对应 Zone 的 **Caching → Configuration → Purge Cache → Custom Purge → Hostname** 清除专用媒体主机。已经保存在听众浏览器里的内容仍由浏览器缓存期限控制。

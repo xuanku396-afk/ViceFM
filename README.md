@@ -10,7 +10,7 @@ Open the hosted player and select a station. A browser may require your first cl
 
 When a browser offers app installation, use its **Install app** or **Add to Home Screen** command. The service worker keeps the player interface available offline. Hosted recordings stream from the configured media host. The private edition uses the same player with its local media library.
 
-The public listening address will be added after the media and deployment are approved.
+[Listen to ViceFM](https://vicefm.dpdns.org/)
 
 ## How it works
 
