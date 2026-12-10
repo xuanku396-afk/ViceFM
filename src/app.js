@@ -26,6 +26,7 @@ const packaged = new Map();
 const hostedPackURL = defaultManifest && new URL(defaultManifest, location.href).href;
 const pendingTimelines = new Map();
 const checkedTimelines = new WeakSet();
+const captionText = new WeakMap();
 let savedDirectory;
 let retryId;
 let folderPack;
@@ -129,8 +130,7 @@ function stationPosition(station, now) {
 
 const clockFor = station => clockKey(station, privateEdition);
 
-function remember(now = Date.now()) {
-  const playback = radio.snapshot();
+function remember(now = Date.now(), playback = radio.snapshot()) {
   const audible = stations.find(station => station.id === playback.audible);
   if (audible) settings.clocks[clockFor(audible)] = { offset: playback.time, at: now };
 }
@@ -141,6 +141,7 @@ function loadTimeline(station) {
   const controller = new AbortController();
   const job = { controller };
   job.promise = readTimeline(station, controller.signal).then(({ data, errors }) => {
+    if (pendingTimelines.get(station) !== job || controller.signal.aborted) return;
     Object.assign(station, prepare({ ...station, ...data }));
     checkedTimelines.add(station);
     render();
@@ -414,9 +415,10 @@ function scheduleWarm() {
 function playbackChanged() {
   if (!active) return;
   const now = Date.now();
-  render();
-  if (radio.snapshot().ready && now - lastSaved >= 5000) {
-    remember(now);
+  const playback = radio.snapshot();
+  render(playback);
+  if (playback.ready && now - lastSaved >= 5000) {
+    remember(now, playback);
     lastSaved = now;
     saveSettings();
     scheduleWarm();
@@ -425,10 +427,12 @@ function playbackChanged() {
 
 function updateCaptionFrame(timestamp) {
   captionFrame = 0;
-  if (!radio.snapshot().playing || document.hidden) return;
+  if (document.hidden) return;
   if (timestamp - captionStamp >= 45) {
+    const playback = radio.snapshot();
+    if (!playback.playing) return;
     captionStamp = timestamp;
-    renderCaption();
+    renderCaption(playback);
   }
   captionFrame = requestAnimationFrame(updateCaptionFrame);
 }
@@ -446,18 +450,26 @@ function setText(element, value) {
 }
 
 function renderCaption(playback = radio.snapshot(), station = onAirStation(playback)) {
-  if (!station || !playback.playing || playback.audible !== station.id) {
+  if (document.hidden) return;
+  if (!station || !playback.playing || playback.audible !== station.id || settings.language === "off") {
     hideCaption();
     return;
   }
   const position = playback.time + (Number(settings.offsets[station.id]) || 0);
-  const programCue = settings.dj ? cueAt(station.programIndex, position) : undefined;
-  const adCue = settings.dj ? cueAt(station.adIndex, position) : undefined;
-  const djCue = settings.dj ? cueAt(station.djIndex, position) : undefined;
-  const lyricCue = settings.lyrics ? cueAt(station.lyricIndex, position) : undefined;
-  const cue = settings.language !== "off" ? programCue ?? djCue ?? adCue ?? lyricCue : undefined;
-  const translation = formatCaption(cue?.zh);
-  const original = formatCaption(cue?.en);
+  const programCue = settings.dj && cueAt(station.programIndex, position);
+  const djCue = !programCue && settings.dj && cueAt(station.djIndex, position);
+  const adCue = !programCue && !djCue && settings.dj && cueAt(station.adIndex, position);
+  const cue = programCue || djCue || adCue || (settings.lyrics && cueAt(station.lyricIndex, position));
+  if (!cue) {
+    hideCaption();
+    return;
+  }
+  let text = captionText.get(cue);
+  if (!text) {
+    text = { translation: formatCaption(cue.zh), original: formatCaption(cue.en) };
+    captionText.set(cue, text);
+  }
+  const { translation, original } = text;
   const zh = settings.language === "en" && original ? "" : translation;
   const en = settings.language === "zh" && translation ? "" : original;
   if (!zh && !en) {
@@ -575,20 +587,24 @@ function updateCurrentTrack(playback) {
   }
 }
 
-function updateMediaSession(station, title, playing) {
+function updateMediaSession(station, title, artist, playing) {
   if (!("mediaSession" in navigator)) return;
-  const artist = $("track-artist").textContent.replace(/^· /, "");
   const current = navigator.mediaSession.metadata;
   if (current?.title !== title || current?.artist !== artist || current?.album !== station.name) {
     navigator.mediaSession.metadata = new MediaMetadata({ title, artist, album: station.name });
   }
-  navigator.mediaSession.playbackState = playing ? "playing" : "paused";
+  const state = playing ? "playing" : "paused";
+  if (navigator.mediaSession.playbackState !== state) navigator.mediaSession.playbackState = state;
 }
 
-function render() {
+function render(playback = radio.snapshot()) {
   if (!active) return;
-  const playback = radio.snapshot();
   const station = onAirStation(playback);
+  const segment = playback.audible === station.id ? cueAt(station.segmentIndex, playback.time) : undefined;
+  const track = segment?.title || station.title || "";
+  const artist = segment?.artist || station.artist || "";
+  updateMediaSession(station, track || station.name, artist, playback.playing);
+  if (document.hidden) return;
   if (presentation !== station) {
     clearCaption();
     presentation = station;
@@ -599,17 +615,14 @@ function render() {
   setText($("status").lastElementChild, mediaError);
   $("status").classList.toggle("is-visible", Boolean(mediaError));
   const button = $("radio-status-button");
-  button.setAttribute("aria-label", (wantsPlayback ? "正在收听 " : "收听 ") + station.name);
-  button.setAttribute("aria-disabled", String(wantsPlayback));
+  const label = (wantsPlayback ? "正在收听 " : "收听 ") + station.name;
+  if (button.getAttribute("aria-label") !== label) button.setAttribute("aria-label", label);
+  const disabled = String(wantsPlayback);
+  if (button.getAttribute("aria-disabled") !== disabled) button.setAttribute("aria-disabled", disabled);
   meter.update(playback.playing);
-  if (playback.playing && !document.hidden && !captionFrame) captionFrame = requestAnimationFrame(updateCaptionFrame);
-  const segment = playback.audible === station.id ? cueAt(station.segmentIndex, playback.time) : undefined;
-  const title = segment?.title || station.title || station.name;
-  const track = segment?.title || station.title || "";
-  const artist = segment?.artist || station.artist || "";
+  if (playback.playing && !captionFrame) captionFrame = requestAnimationFrame(updateCaptionFrame);
   setText($("track-title"), track && track !== station.name ? track : stationGenre(station));
   setText($("track-artist"), artist ? "· " + artist : "");
-  updateMediaSession(station, title, playback.playing);
   updateCurrentTrack(playback);
   renderCaption(playback, station);
 }
@@ -802,7 +815,10 @@ window.addEventListener("pagehide", () => {
   cacheAbort?.abort();
 });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) render();
+  if (document.hidden) {
+    cancelAnimationFrame(captionFrame);
+    captionFrame = 0;
+  } else render();
 });
 
 $("gta-browse")?.addEventListener("click", async () => {

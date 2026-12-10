@@ -152,11 +152,9 @@ function posterPainter() {
   };
 }
 
-function paintBackdrop(slot, root, paintPoster) {
+function paintBackdrop(slot, width, height, paintPoster) {
   const { canvas, lyric, asset } = slot;
   const { art, image, soft } = asset;
-  const width = Math.max(1, root.clientWidth);
-  const height = Math.max(1, root.clientHeight);
   const scale = Math.min(1 / 3, 480 / Math.max(width, height));
   canvas.width = lyric.width = Math.max(1, Math.round(width * scale));
   canvas.height = lyric.height = Math.max(1, Math.round(height * scale));
@@ -199,9 +197,9 @@ function paintBackdrop(slot, root, paintPoster) {
 
 export function createArtView(root) {
   const paintPoster = posterPainter();
-  const slots = [...root.querySelectorAll(".scene")].map(node => ({
-    node, canvas: node.querySelector(".scene-soft"), lyric: node.querySelector(".scene-lyric"),
-  }));
+  const slots = [...root.querySelectorAll(".scene")].map(node => ({ node }));
+  const templates = [".scene-soft", ".scene-lyric"].map(selector => root.querySelector(selector).cloneNode(false));
+  for (const node of root.querySelectorAll(".scene-soft, .scene-lyric")) node.remove();
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const assets = new Map();
   let front = 0;
@@ -210,16 +208,26 @@ export function createArtView(root) {
   let tuning = false;
   let holdBlur = false;
   let fade;
+  let previousBackdrop;
+  let width, height;
 
+  // A missing src can leave a detached image registered with Chromium's viewport
+  // matcher. Let finished images be collected and cancel pending loads with a valid image.
+  const emptyImage = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
   function prune() {
     // Retain visible layers, the pending selection and at most two neighbors.
     const retained = new Set([request?.art.key, ...nearby.map(art => art.key),
       ...slots.map(slot => slot.asset?.art.key)]);
     for (const [file, asset] of assets) {
-      if (retained.has(file)) continue;
+      if (retained.has(file)) {
+        if (asset !== previousBackdrop && !slots.some(slot => slot.asset === asset)) asset.backdrop = undefined;
+        continue;
+      }
       assets.delete(file);
-      asset.image?.removeAttribute("src");
-      asset.soft?.removeAttribute("src");
+      if (previousBackdrop === asset) previousBackdrop = undefined;
+      for (const image of [asset.image, asset.soft]) {
+        if (image && !image.complete) image.src = emptyImage;
+      }
     }
   }
 
@@ -257,9 +265,26 @@ export function createArtView(root) {
   }
 
   function clear(slot) {
-    slot.asset?.image?.remove();
+    if (slot.asset) {
+      previousBackdrop = slot.asset;
+      slot.asset.image?.remove();
+      slot.asset.backdrop?.canvas.remove();
+      slot.asset.backdrop?.lyric.remove();
+    }
     slot.asset = undefined;
     slot.node.style.opacity = "0";
+  }
+
+  function backdropFor(asset, width, height) {
+    const backdrop = asset.backdrop ??= {
+      canvas: templates[0].cloneNode(false), lyric: templates[1].cloneNode(false),
+    };
+    if (backdrop.width !== width || backdrop.height !== height) {
+      paintBackdrop({ ...backdrop, asset }, width, height, paintPoster);
+      backdrop.width = width;
+      backdrop.height = height;
+    }
+    return backdrop;
   }
 
   function paint(slot, asset, above) {
@@ -267,14 +292,17 @@ export function createArtView(root) {
     slot.node.classList.toggle("is-poster", !!asset.art.poster);
     slot.node.style.zIndex = above ? "1" : "0";
     slot.node.style.opacity = above ? "0" : "1";
-    if (asset.image) slot.node.insertBefore(asset.image, slot.lyric);
-    paintBackdrop(slot, root, paintPoster);
+    if (width === undefined) readSize();
+    const { canvas, lyric } = backdropFor(asset, width, height);
+    slot.node.append(canvas);
+    if (asset.image) slot.node.append(asset.image);
+    slot.node.append(lyric);
   }
 
   function fadeOverlay(target) {
     if (fade?.target === target) return;
     const overlay = slots[1 - front];
-    const current = Number(getComputedStyle(overlay.node).opacity);
+    const current = Number(fade ? getComputedStyle(overlay.node).opacity : overlay.node.style.opacity);
     fade?.animation.cancel();
     fade = undefined;
     overlay.node.style.opacity = String(target);
@@ -304,6 +332,7 @@ export function createArtView(root) {
   }
 
   function reconcile() {
+    if (document.hidden) return;
     const current = slots[front];
     const overlay = slots[1 - front];
     setBlur();
@@ -329,7 +358,12 @@ export function createArtView(root) {
     tuning = isTuning;
     nearby = neighbors.map(stationScene);
     prune();
+    if (!document.hidden) prepareArtwork();
+  }
+
+  function prepareArtwork() {
     const selected = request;
+    const { station } = selected;
 
     function watch() {
       const current = slots[front].asset;
@@ -349,8 +383,10 @@ export function createArtView(root) {
           }
           selected.art = fallback;
           selected.asset = undefined;
-          watch();
-          reconcile();
+          if (!document.hidden) {
+            watch();
+            reconcile();
+          }
         });
       }
     }
@@ -361,11 +397,25 @@ export function createArtView(root) {
   }
 
   let resizeFrame;
+  function readSize() {
+    width = Math.max(1, root.clientWidth);
+    height = Math.max(1, root.clientHeight);
+  }
+  function repaint() {
+    if (document.hidden) return;
+    readSize();
+    for (const slot of slots) if (slot.asset) backdropFor(slot.asset, width, height);
+  }
   window.addEventListener("resize", () => {
+    width = undefined;
     cancelAnimationFrame(resizeFrame);
-    resizeFrame = requestAnimationFrame(() => {
-      for (const slot of slots) if (slot.asset) paintBackdrop(slot, root, paintPoster);
-    });
+    if (!document.hidden) resizeFrame = requestAnimationFrame(repaint);
+  });
+  document.addEventListener("visibilitychange", () => {
+    cancelAnimationFrame(resizeFrame);
+    if (document.hidden) return;
+    repaint();
+    if (request) prepareArtwork();
   });
   return { select };
 }
@@ -405,6 +455,7 @@ export function createMeter(radio, container) {
   const energy = new Float32Array(bars.length);
   const drawn = new Float32Array(bars.length);
   const amplitudes = new Float32Array(256);
+  const powers = new Float64Array(256);
   let source;
   let bins, bands;
   let reference = 0;
@@ -429,6 +480,7 @@ export function createMeter(radio, container) {
       for (let bin = 1; bin < amplitudes.length; bin += 1) {
         const db = minDecibels + bin / 255 * (maxDecibels - minDecibels);
         amplitudes[bin] = db < -81 ? 0 : 10 ** (db / 20);
+        powers[bin] = amplitudes[bin] * amplitudes[bin];
       }
     }
     analyser.getByteFrequencyData(bins);
@@ -438,8 +490,9 @@ export function createMeter(radio, container) {
       let power = 0;
       let localPeak = 0;
       for (let bin = 0; bin < weights.length; bin += 1) {
-        const value = amplitudes[bins[first + bin]];
-        power += value * value * weights[bin];
+        const reading = bins[first + bin];
+        const value = amplitudes[reading];
+        power += powers[reading] * weights[bin];
         localPeak = Math.max(localPeak, value);
       }
       energy[index] = .65 * Math.sqrt(power / width) + .35 * localPeak;
@@ -450,6 +503,7 @@ export function createMeter(radio, container) {
 
   function render(now) {
     frame = 0;
+    if (document.hidden) return;
     if (motion.matches) {
       reset();
       return;
@@ -484,12 +538,19 @@ export function createMeter(radio, container) {
     if (playing === isPlaying) return;
     playing = isPlaying;
     container.classList.toggle("is-playing", playing);
-    if (!motion.matches) frame ||= requestAnimationFrame(render);
+    if (!motion.matches && !document.hidden) frame ||= requestAnimationFrame(render);
   }
 
   motion.addEventListener("change", () => {
     reset();
-    if (playing && !motion.matches) frame = requestAnimationFrame(render);
+    if (playing && !motion.matches && !document.hidden) frame = requestAnimationFrame(render);
+  });
+  document.addEventListener("visibilitychange", () => {
+    cancelAnimationFrame(frame);
+    frame = lastFrame = 0;
+    if (document.hidden || motion.matches) return;
+    if (playing) frame = requestAnimationFrame(render);
+    else reset();
   });
   return { update };
 }

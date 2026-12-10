@@ -32,6 +32,7 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
   let height = innerHeight;
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const animationByTile = new WeakMap();
+  const tileGeometry = new WeakMap();
   const easing = getComputedStyle(document.documentElement).getPropertyValue("--spring").trim();
 
   function nearest(index) {
@@ -60,12 +61,20 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
     const y = expanded ? height * .455 : compact ? 92 : 59;
     const feather = compact ? 38 : 57;
     step = targetSize + (expanded ? compact ? 17 : 30 : compact ? 11 : 14);
-    deck.style.setProperty("--move-time", duration + "ms");
-    document.body.style.setProperty("--tune", expanded ? "1.0000" : "0.0000");
-
-    // Tiles entering from either edge share the same starting row as the tiles on screen.
+    // A settled tile is at its last painted geometry. Only interrupted animations
+    // need a layout read to start the next interpolation from their actual position.
     const animate = duration > 0 && !motion.matches;
-    const previous = animate ? buttons.map(button => button.getBoundingClientRect()) : [];
+    const previous = animate ? buttons.map(button => {
+      const animation = animationByTile.get(button);
+      if (animation?.pending || animation?.playState === "running" || animation?.playState === "paused") {
+        return button.getBoundingClientRect();
+      }
+      return tileGeometry.get(button) ?? button.getBoundingClientRect();
+    }) : [];
+    const moveTime = duration + "ms";
+    if (deck.style.getPropertyValue("--move-time") !== moveTime) deck.style.setProperty("--move-time", moveTime);
+    const tuning = expanded ? "1.0000" : "0.0000";
+    if (document.body.style.getPropertyValue("--tune") !== tuning) document.body.style.setProperty("--tune", tuning);
     const labelWidth = Math.round(step - 5);
     const labelTop = Math.round(y + targetSize * .55 + (compact ? 13 : 16));
     const edgePadding = expanded || compact ? feather : 0;
@@ -81,6 +90,7 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
       const x = Math.round(centerX - size / 2);
       const top = Math.round(y - size / 2);
       const before = previous[index];
+      tileGeometry.set(button, { x, y: top, width: size, left: x, right: x + size });
       const wrapped = before && ((before.right <= 0 && x >= width)
         || (before.left >= width && x + size <= 0));
       // Even offscreen tiles keep animating vertically so a reversal can bring them in at the same height.
@@ -136,10 +146,12 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
     for (let index = 0; index < buttons.length; index += 1) {
       const button = buttons[index];
       const selected = button.dataset.station === activeId;
-      button.setAttribute("aria-current", selected ? "true" : "false");
+      const current = String(selected);
+      if (button.getAttribute("aria-current") !== current) button.setAttribute("aria-current", current);
       button.classList.toggle("is-focused", expanded && focused === index);
       button.classList.toggle("is-selected", expanded ? focused === index : selected);
-      button.tabIndex = index === focused ? 0 : -1;
+      const tab = index === focused ? 0 : -1;
+      if (button.tabIndex !== tab) button.tabIndex = tab;
     }
   }
 

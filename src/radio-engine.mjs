@@ -324,8 +324,9 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
   }
 
   function bufferedAt(media, target) {
-    for (let index = 0; index < media.buffered.length; index += 1) {
-      if (media.buffered.start(index) <= target && media.buffered.end(index) > target + .5) return true;
+    const ranges = media.buffered;
+    for (let index = 0; index < (ranges?.length ?? 0); index += 1) {
+      if (ranges.start(index) <= target && ranges.end(index) > target + .5) return true;
     }
     return false;
   }
