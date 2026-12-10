@@ -18,7 +18,7 @@ class DirectAsset(HTTPRedirectHandler):
 
 
 def request(address, origin, method="GET", byte_range=None):
-    headers = {"Origin": origin, "Accept-Encoding": "identity"}
+    headers = {"Origin": origin, "Accept-Encoding": "identity", "User-Agent": "ViceFM-Media-Check/1.0"}
     if byte_range:
         headers["Range"] = byte_range
     opener = build_opener(DirectAsset())
