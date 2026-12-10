@@ -16,8 +16,8 @@ ASSETS = ROOT / "assets"
 LIMIT = 30_000_000
 MODULES = (
     "app.js", "audio-diagnostics.mjs", "broadcast-clock.mjs", "channel-catalog.mjs", "digest.mjs", "library-pack.mjs",
-    "recording-store.mjs", "settings-store.mjs", "timeline.mjs", "radio-engine.mjs", "vice-view.mjs",
-    "vice-deck.mjs",
+    "recording-store.mjs", "settings-store.mjs", "timeline.mjs", "radio-engine.mjs", "indexed-opus.mjs",
+    "opus-seek-index.mjs", "vice-view.mjs", "vice-deck.mjs",
 )
 COMMON = ("index.html", "style.css", "manifest.webmanifest", *MODULES)
 BACKDROPS = ("vice-night.webp", "vice-coast.webp", "twilight.webp",

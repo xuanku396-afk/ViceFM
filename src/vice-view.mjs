@@ -64,15 +64,95 @@ function stationScene(station) {
   return file ? { file, key: file, color: fallback.color, poster: true } : fallback;
 }
 
-function drawImage(context, image, fit, anchor = .5) {
-  const { width, height } = context.canvas;
+function drawImage(context, image, fit, anchor = .5, padding = 0) {
+  const width = context.canvas.width - 2 * padding;
+  const height = context.canvas.height - 2 * padding;
   const scale = fit(width / image.naturalWidth, height / image.naturalHeight);
   const w = image.naturalWidth * scale;
   const h = image.naturalHeight * scale;
-  context.drawImage(image, (width - w) * anchor, (height - h) / 2, w, h);
+  context.drawImage(image, padding + (width - w) * anchor, padding + (height - h) / 2, w, h);
 }
 
-function paintBackdrop(slot, root) {
+function canvasFiltersWork() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 9;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context || !("filter" in context)) return false;
+  context.filter = "blur(2px)";
+  context.fillRect(4, 4, 1, 1);
+  return context.getImageData(5, 4, 1, 1).data[3] > 0;
+}
+
+function boxBlur(source, destination, width, height, radius, horizontal) {
+  const lineCount = horizontal ? height : width;
+  const length = horizontal ? width : height;
+  const lineStep = horizontal ? width * 4 : 4;
+  const pixelStep = horizontal ? 4 : width * 4;
+  const divisor = 2 * radius + 1;
+  for (let line = 0; line < lineCount; line += 1) {
+    for (let channel = 0; channel < 4; channel += 1) {
+      const start = line * lineStep + channel;
+      let sum = 0;
+      for (let x = 0; x <= radius && x < length; x += 1) sum += source[start + x * pixelStep];
+      for (let x = 0; x < length; x += 1) {
+        const index = start + x * pixelStep;
+        destination[index] = sum / divisor;
+        if (x + radius + 1 < length) sum += source[index + (radius + 1) * pixelStep];
+        if (x >= radius) sum -= source[index - radius * pixelStep];
+      }
+    }
+  }
+}
+
+function posterPainter() {
+  if (canvasFiltersWork()) return (context, image, fit, blur) => {
+    context.filter = "blur(" + blur + "px)";
+    drawImage(context, image, fit);
+  };
+
+  const scratch = document.createElement("canvas");
+  const raster = scratch.getContext("2d", { willReadFrequently: true });
+  let first = new Float32Array(0);
+  let second = new Float32Array(0);
+  return (context, image, fit, blur) => {
+    const { width, height } = context.canvas;
+    const padding = blur * 3;
+    scratch.width = width + 2 * padding;
+    scratch.height = height + 2 * padding;
+    drawImage(raster, image, fit, .5, padding);
+    const pixels = raster.getImageData(0, 0, scratch.width, scratch.height);
+    const { data } = pixels;
+    if (first.length < data.length) {
+      first = new Float32Array(data.length);
+      second = new Float32Array(data.length);
+    }
+    // Three box passes approximate the native Gaussian. Premultiplied alpha
+    // keeps the feathered edges of the contained poster free of dark halos.
+    for (let i = 0; i < data.length; i += 4) {
+      const alpha = data[i + 3] / 255;
+      first[i] = data[i] * alpha;
+      first[i + 1] = data[i + 1] * alpha;
+      first[i + 2] = data[i + 2] * alpha;
+      first[i + 3] = data[i + 3];
+    }
+    for (const radius of [blur - 1, blur, blur]) {
+      boxBlur(first, second, pixels.width, pixels.height, radius, true);
+      boxBlur(second, first, pixels.width, pixels.height, radius, false);
+    }
+    for (let i = 0; i < data.length; i += 4) {
+      const alpha = first[i + 3];
+      const unpremultiply = alpha > 0 ? 255 / alpha : 0;
+      data[i] = first[i] * unpremultiply;
+      data[i + 1] = first[i + 1] * unpremultiply;
+      data[i + 2] = first[i + 2] * unpremultiply;
+      data[i + 3] = alpha;
+    }
+    raster.putImageData(pixels, 0, 0);
+    context.drawImage(scratch, padding, padding, width, height, 0, 0, width, height);
+  };
+}
+
+function paintBackdrop(slot, root, paintPoster) {
   const { canvas, lyric, asset } = slot;
   const { art, image, soft } = asset;
   const width = Math.max(1, root.clientWidth);
@@ -81,17 +161,27 @@ function paintBackdrop(slot, root) {
   canvas.width = lyric.width = Math.max(1, Math.round(width * scale));
   canvas.height = lyric.height = Math.max(1, Math.round(height * scale));
   const context = canvas.getContext("2d");
+  canvas.style.removeProperty("filter");
+  lyric.style.removeProperty("filter");
   context.fillStyle = art.color;
   context.fillRect(0, 0, canvas.width, canvas.height);
   const compact = width < 670;
   if (art.poster) {
     // Use a small, pre-rendered blur. The full-resolution poster always fits inside the viewport.
-    context.filter = "blur(9px)";
-    context.globalAlpha = .68;
-    drawImage(context, image, Math.max);
-    context.globalAlpha = 1;
-    context.filter = "blur(5px)";
-    drawImage(context, image, Math.min);
+    try {
+      context.globalAlpha = .68;
+      paintPoster(context, image, Math.max, 9);
+      context.globalAlpha = 1;
+      paintPoster(context, image, Math.min, 5);
+    } catch (error) {
+      if (error.name !== "SecurityError") throw error;
+      // Private libraries can contain read-protected artwork from another origin.
+      context.globalAlpha = .68;
+      drawImage(context, image, Math.max);
+      context.globalAlpha = 1;
+      drawImage(context, image, Math.min);
+      canvas.style.filter = lyric.style.filter = "blur(18px)";
+    }
   } else if (image) drawImage(context, soft ?? image, Math.max, compact ? .63 : .64);
 
   const shade = lyric.getContext("2d");
@@ -108,6 +198,7 @@ function paintBackdrop(slot, root) {
 }
 
 export function createArtView(root) {
+  const paintPoster = posterPainter();
   const slots = [...root.querySelectorAll(".scene")].map(node => ({
     node, canvas: node.querySelector(".scene-soft"), lyric: node.querySelector(".scene-lyric"),
   }));
@@ -177,7 +268,7 @@ export function createArtView(root) {
     slot.node.style.zIndex = above ? "1" : "0";
     slot.node.style.opacity = above ? "0" : "1";
     if (asset.image) slot.node.insertBefore(asset.image, slot.lyric);
-    paintBackdrop(slot, root);
+    paintBackdrop(slot, root, paintPoster);
   }
 
   function fadeOverlay(target) {
@@ -273,7 +364,7 @@ export function createArtView(root) {
   window.addEventListener("resize", () => {
     cancelAnimationFrame(resizeFrame);
     resizeFrame = requestAnimationFrame(() => {
-      for (const slot of slots) if (slot.asset) paintBackdrop(slot, root);
+      for (const slot of slots) if (slot.asset) paintBackdrop(slot, root, paintPoster);
     });
   });
   return { select };

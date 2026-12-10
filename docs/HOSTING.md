@@ -48,6 +48,16 @@ cf r2 buckets cors get vicefm-media
 
 给带版本的对象配置长期缓存。通过 CDN 缓存规则覆盖需要的音频、图片及旁车文件类型，复测缓存命中与未命中的 206 响应。CORS 更新后刷新受影响的 CDN 缓存。前端 Service Worker 缓存应用和同版清单，音频不进入应用缓存。 [R2 CDN 缓存](https://developers.cloudflare.com/cache/interaction-cloudflare-products/r2/)
 
+### Safari 录音定位
+
+支持 Opus WebCodecs 解码的 Safari 通过原 Ogg 录音的字节范围定位，并将解码后的样本交给同一个 Web Audio 混音器。此路径要求音源返回可跨域读取的 `Content-Range`。定位索引只有在录音的 SHA-256、字节数和时长均与清单对应时才启用。
+
+替换录音后，从已核对的本地媒体库重新生成索引，再核对同版字幕与时间轴。公开构建中的索引只包含录音校验值以及字节和采样位置。
+
+```sh
+python3 tools/index_opus.py ../ViceFM
+```
+
 ### 预计月成本
 
 使用 R2 Standard，单套现有媒体约 2.91 GB。下表先按每次一小时会话造成 50 次 R2 Class B 读取估算，不计 CDN 命中降低源站请求的收益。浏览器切台频率和缓存命中会改变实际数字。若达到每小时 200 次 R2 读取，10 万会话约为 3.60 美元，100 万会话约为 68.40 美元。当前 Standard 免费额度为每月 10 GB-month、100 万 Class A 请求和 1,000 万 Class B 请求。Class B 超额每百万次 0.36 美元，互联网出站流量免费。 [R2 官方价格](https://developers.cloudflare.com/r2/pricing/)

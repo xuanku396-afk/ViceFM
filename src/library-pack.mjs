@@ -421,6 +421,29 @@ export async function verifyRange(url, expectedSize, signal) {
   return +match[1];
 }
 
+export async function readAudioRange(variant, start, end, signal) {
+  const size = end - start;
+  let bytes;
+  if (variant.blob) {
+    bytes = await variant.blob.slice(start, end).arrayBuffer();
+  } else {
+    const range = `${start}-${end - 1}`;
+    const response = await remoteResponse(variant.url, { headers: { Range: `bytes=${range}` }, signal });
+    const rangeHeader = response.headers.get("Content-Range");
+    const length = response.headers.get("Content-Length");
+    const type = response.headers.get("Content-Type")?.split(";", 1)[0].trim();
+    if (response.status !== 206 || rangeHeader !== `bytes ${range}/${variant.bytes}` ||
+        (length !== null && Number(length) !== size) || type !== variant.mime) {
+      await response.body?.cancel().catch(() => {});
+      throw new Error("Audio host did not return the requested recording range");
+    }
+    bytes = await response.arrayBuffer();
+  }
+  signal.throwIfAborted();
+  if (bytes.byteLength !== size) throw new Error("Audio range length does not match the manifest");
+  return bytes;
+}
+
 // Sources can share a playback fallback only when they use the same recording timeline.
 export function mergeSources(primary, other) {
   if (!other || !primary.recordingId || other.recordingId !== primary.recordingId ||

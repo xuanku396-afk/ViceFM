@@ -1,6 +1,9 @@
+import { createIndexedOpusSource, indexedRecording } from "./indexed-opus.mjs";
+
 const fadeSeconds = .075;
 const poolSize = 4;
 const tuneTimeout = 15000;
+const playbackOf = slot => slot.indexed ?? slot.media;
 
 // The clock lives in the app. Only the on-air recording and a few nearby
 // positions get media elements. A staged element seeks while paused.
@@ -23,19 +26,8 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
     media.volume = 0;
     for (const name of ["loadedmetadata", "loadeddata", "canplay", "playing", "seeked", "timeupdate", "waiting", "error"]) {
       media.addEventListener(name, () => {
-        if (!slot.id) return;
-        if (media.error && requested?.slot === slot) {
-          fail(requested, "录音暂不可用", true);
-          return;
-        }
-        if (limitedWarmup && media.error && slot !== onAir) {
-          const previous = warmFailures.get(slot.id);
-          const attempts = (previous?.source === slot.source ? previous.attempts : 0) + 1;
-          const until = attempts < 3 ? Date.now() + 2000 * 2 ** (attempts - 1) : Infinity;
-          warmFailures.set(slot.id, { source: slot.source, attempts, until });
-          reset(slot);
-          return;
-        }
+        if (!slot.id || slot.indexed) return;
+        if (media.error && unavailable(slot)) return;
         if (name === "canplay" && warmFailures.get(slot.id)?.source === slot.source) {
           warmFailures.delete(slot.id);
         }
@@ -73,6 +65,7 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
           const input = context.createMediaElementSource(slot.media);
           input.connect(gain);
           gain.connect(bus);
+          slot.gainNode = gain;
           slot.gain = gain.gain;
           slot.media.volume = 1;
         }
@@ -114,6 +107,8 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
     slot.id = undefined;
     slot.source = undefined;
     slot.seek = false;
+    slot.indexed?.destroy();
+    slot.indexed = undefined;
     level(slot, 0);
     slot.media.pause();
     slot.media.removeAttribute("src");
@@ -125,14 +120,17 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
 
   function audioChoices(station) {
     const choices = station.variants?.length ? station.variants : [station];
-    const supported = choices.filter(variant => !variant.query || slots[0].media.canPlayType(variant.query));
+    const supported = choices.filter(variant => !variant.query || slots[0].media.canPlayType(variant.query) ||
+      indexedRecording(variant, station.expectedDuration));
     return supported.length ? supported : choices;
   }
 
   function prepare(station, variant, protectedIds = new Set()) {
     const source = variant.blob ?? variant.url;
     if (!source) return undefined;
-    const existing = slots.find(slot => slot.id === station.id && slot.source === source && !slot.media.error);
+    const index = indexedRecording(variant, station.expectedDuration);
+    if (index && !context) return undefined;
+    const existing = slots.find(slot => slot.id === station.id && slot.source === source && !playbackOf(slot).error);
     if (existing) return existing;
     const slot = slots.find(item => !item.id) ?? slots.find(item =>
       item !== onAir && item !== requested?.slot && !item.retire && !protectedIds.has(item.id));
@@ -140,6 +138,23 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
     reset(slot);
     slot.id = station.id;
     slot.source = source;
+    if (index && slot.gainNode) {
+      slot.indexed = createIndexedOpusSource(context, slot.gainNode, variant, index, {
+        startPosition(time) {
+          const job = requested;
+          if (job?.slot === slot && onAir !== slot && !job.manual && job.station) {
+            return position(job.station, Date.now());
+          }
+          return time;
+        },
+        changed() {
+          if (requested?.slot === slot) promote(requested);
+          if (requested?.slot === slot || onAir === slot) onChange();
+        },
+        failed() { unavailable(slot, true); },
+      });
+      return slot;
+    }
     slot.objectURL = variant.blob ? URL.createObjectURL(variant.blob) : undefined;
     slot.media.preload = preload;
     slot.media.src = slot.objectURL ?? variant.url;
@@ -158,8 +173,12 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
 
   function move(slot, target) {
     slot.target = target;
-    slot.seek = true;
-    seek(slot);
+    if (slot.indexed) {
+      slot.indexed.currentTime = target;
+    } else {
+      slot.seek = true;
+      seek(slot);
+    }
   }
 
   function retire(slot) {
@@ -167,20 +186,20 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
     level(slot, 0, fadeSeconds);
     slot.retire = setTimeout(() => {
       slot.retire = 0;
-      if (slot !== onAir && slot !== requested?.slot) slot.media.pause();
+      if (slot !== onAir && slot !== requested?.slot) playbackOf(slot).pause();
       onChange();
     }, Math.ceil(fadeSeconds * 1000) + 8);
   }
 
   function durationMatches(job) {
     const expected = job.station?.expectedDuration;
-    const actual = job.slot.media.duration;
+    const actual = playbackOf(job.slot).duration;
     return !expected || (Number.isFinite(actual) && Math.abs(actual - expected) <= .12);
   }
 
   function promote(job) {
     const { slot } = job;
-    const { media } = slot;
+    const media = playbackOf(slot);
     if (requested !== job || slot.seek || media.seeking || media.paused || media.readyState < 3) return;
     if (!durationMatches(job)) {
       fail(job, "录音长度与资源包不符", true);
@@ -199,7 +218,7 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
     clearTimeout(deadline);
     requested = undefined;
     const wasOnAir = job.slot === onAir;
-    const time = wasOnAir ? job.slot.media.currentTime : job.slot.target;
+    const time = wasOnAir ? playbackOf(job.slot).currentTime : job.slot.target;
     if (wasOnAir) onAir = undefined;
     reset(job.slot);
     if (tryVariant && job.choices?.[job.choice + 1]) {
@@ -211,6 +230,22 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
     if (onAir) requested = { slot: onAir, slotId: onAir.id };
     onFailure(job.slotId, onAir?.id, reason);
     onChange();
+  }
+
+  function unavailable(slot, indexed = false) {
+    if (requested?.slot === slot) {
+      fail(requested, "录音暂不可用", true);
+      return true;
+    }
+    if (slot !== onAir && (limitedWarmup || indexed)) {
+      const previous = warmFailures.get(slot.id);
+      const attempts = (previous?.source === slot.source ? previous.attempts : 0) + 1;
+      const until = attempts < 3 ? Date.now() + 2000 * 2 ** (attempts - 1) : Infinity;
+      warmFailures.set(slot.id, { source: slot.source, attempts, until });
+      reset(slot);
+      return true;
+    }
+    return false;
   }
 
   function tune(station, target, choices = audioChoices(station), choice = 0, manual = false) {
@@ -236,12 +271,13 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
     clearTimeout(deadline);
     const job = { slot, slotId: station.id, station, choices, choice, manual };
     requested = job;
-    const needsSeek = (onAir !== slot || slot.media.paused) &&
-      (slot.seek || slot.media.readyState < 1 || Math.abs(slot.media.currentTime - target) > .16);
+    const media = playbackOf(slot);
+    const needsSeek = (onAir !== slot || media.paused) &&
+      (slot.seek || media.readyState < 1 || Math.abs(media.currentTime - target) > .16);
     if (onAir !== slot && (!wasFading || needsSeek)) level(slot, 0);
     if (needsSeek) move(slot, target);
     deadline = setTimeout(() => fail(job, "录音连接超时", true), tuneTimeout);
-    slot.media.play()?.then(() => { promote(job); onChange(); }).catch(error => {
+    media.play()?.then(() => { promote(job); onChange(); }).catch(error => {
       if (job !== requested) return;
       const blocked = error.name === "NotAllowedError";
       fail(job, blocked ? "轻触继续收听" : "无法播放录音", !blocked);
@@ -275,8 +311,9 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
       const slot = prepare(station, variant, ids);
       if (!slot || slot === onAir || slot === requested?.slot || slot.retire) continue;
       const target = position(station, Date.now());
-      if (limitedWarmup && (slot.seek || slot.media.seeking || bufferedAt(slot.media, target))) continue;
-      if (Math.abs(slot.target - target) > 1 || !slot.media.readyState && !slot.seek) move(slot, target);
+      const media = playbackOf(slot);
+      if (limitedWarmup && (slot.seek || media.seeking || (slot.indexed?.bufferedAt(target) ?? bufferedAt(media, target)))) continue;
+      if (Math.abs(slot.target - target) > 1 || !media.readyState && !slot.seek) move(slot, target);
     }
   }
 
@@ -296,14 +333,15 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
   }
 
   function snapshot() {
-    const playing = Boolean(onAir && !onAir.media.seeking && !onAir.media.paused && onAir.media.readyState >= 2);
+    const media = onAir && playbackOf(onAir);
+    const playing = Boolean(media && !media.seeking && !media.paused && media.readyState >= 2);
     return {
       selected: requested?.slot.id,
       audible: onAir?.id,
       playing,
       ready: requested?.slot === onAir && playing,
-      time: onAir?.media.currentTime ?? 0,
-      duration: onAir?.media.duration,
+      time: media?.currentTime ?? 0,
+      duration: media?.duration,
     };
   }
 
