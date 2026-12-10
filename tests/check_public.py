@@ -341,7 +341,15 @@ def verify_listener(browser, site, private_root, engine, capture, interruptible=
         page.locator("#settings-open").click()
         page.locator("#station-details-open").click()
         expect(page.locator("#gta-track-list li")).to_have_count(2)
-        page.locator("#gta-details .dialog-close button").click()
+        expect(page.locator("dialog[open]")).to_have_count(1)
+        expect(page.locator("#settings")).to_have_attribute("aria-labelledby", "gta-detail-title")
+        page.locator("#tracks-back").click()
+        expect(page.locator("#gta-details")).not_to_be_visible()
+        expect(page.locator("#station-details-open")).to_be_focused()
+        playing(page, first_audio["url"])
+        page.locator("#station-details-open").click()
+        page.locator("#tracks-close").click()
+        expect(page.locator("#settings")).not_to_be_visible()
         if engine == "chromium":
             for row in (second, failed, second, first):
                 page.locator(f'.station[data-station="gta-vi:{row["id"]}"]').evaluate("button => button.click()")

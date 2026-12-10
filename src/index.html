@@ -26,7 +26,7 @@
         </linearGradient></defs>
         <path fill="url(#vice-mark-color)" d="M0 11H30L55 60 73 31H100L58 100H48Z"/>
       </svg>
-      <span class="wordmark">Vice<span>FM</span></span>
+      <span class="wordmark"><span class="wordmark-v">V</span>ice<span class="wordmark-fm">FM</span></span>
     </button>
   </header>
   <nav class="station-deck" id="stations" aria-label="电台调频" aria-keyshortcuts="Q"></nav>
@@ -52,59 +52,69 @@
       <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
     </span>
   </footer>
-  <dialog class="track-sheet" id="gta-details" aria-labelledby="gta-detail-title">
-    <form method="dialog" class="dialog-close"><button class="icon" aria-label="关闭曲目">×</button></form>
-    <div class="track-header">
-      <span class="now-mark" id="gta-detail-mark"></span>
-      <div><h2 id="gta-detail-title"></h2><p class="hint" id="gta-detail-info"></p></div>
-    </div>
-    <p class="hint" id="gta-track-hint"></p>
-    <ol id="gta-track-list" class="gta-track-list" aria-label="曲目单"></ol>
-  </dialog>
   <dialog id="settings" aria-labelledby="settings-title">
-    <header class="settings-header">
-      <h2 id="settings-title" tabindex="-1" autofocus>设置</h2>
+    <div id="settings-home">
+      <header class="settings-header">
+        <h2 id="settings-title" tabindex="-1" autofocus>设置</h2>
+        <!-- private:start -->
+        <button class="settings-header-button" id="settings-tools-open" type="button">本机工具</button>
+        <!-- private:end -->
+        <button class="settings-header-button settings-close" id="settings-close" type="button" aria-label="关闭设置">×</button>
+      </header>
+      <div id="settings-menu">
+        <div class="settings-row settings-choice" data-setting="language" tabindex="0" role="group" aria-labelledby="language-label" aria-describedby="language-value">
+          <span id="language-label">字幕语言</span>
+          <button type="button" tabindex="-1" data-direction="-1" aria-label="上一个字幕语言选项"></button>
+          <output id="language-value" class="settings-value"></output>
+          <button type="button" tabindex="-1" data-direction="1" aria-label="下一个字幕语言选项"></button>
+        </div>
+        <div class="settings-row settings-choice" data-setting="content" tabindex="0" role="group" aria-labelledby="content-label" aria-describedby="content-value">
+          <span id="content-label">字幕内容</span>
+          <button type="button" tabindex="-1" data-direction="-1" aria-label="上一个字幕内容选项"></button>
+          <output id="content-value" class="settings-value"></output>
+          <button type="button" tabindex="-1" data-direction="1" aria-label="下一个字幕内容选项"></button>
+        </div>
+        <div class="settings-row settings-choice" data-setting="mode" tabindex="0" role="group" aria-labelledby="mode-label" aria-describedby="mode-value">
+          <span id="mode-label">播放模式</span>
+          <button type="button" tabindex="-1" data-direction="-1" aria-label="上一个播放模式"></button>
+          <output id="mode-value" class="settings-value"></output>
+          <button type="button" tabindex="-1" data-direction="1" aria-label="下一个播放模式"></button>
+        </div>
+        <div class="settings-row settings-choice" data-setting="offset" tabindex="0" role="group" aria-labelledby="offset-label" aria-describedby="offset-value">
+          <span id="offset-label">字幕同步</span>
+          <button type="button" tabindex="-1" data-direction="-1" aria-label="字幕延后 0.1 秒"></button>
+          <output id="offset-value" class="settings-value"></output>
+          <button type="button" tabindex="-1" data-direction="1" aria-label="字幕提前 0.1 秒"></button>
+        </div>
+        <button class="settings-row settings-action" id="station-details-open" type="button">当前电台曲目</button>
+        <button class="settings-row settings-action" id="stop-radio" type="button">停止收听</button>
+      </div>
       <!-- private:start -->
-      <button class="settings-header-button" id="settings-tools-open" type="button">本机工具</button>
+      <div id="settings-tools" hidden>
+        <button class="settings-row settings-action" id="gta-browse" type="button">电台目录</button>
+        <button class="settings-row settings-action" id="import-open" type="button">管理录音与字幕</button>
+        <button class="settings-row settings-action" id="diagnose-audio" type="button">测试本机音频兼容性</button>
+        <p class="hint" id="audio-diagnostic-result" role="status"></p>
+      </div>
       <!-- private:end -->
-      <button class="settings-header-button settings-close" id="settings-close" type="button" aria-label="关闭设置">×</button>
-    </header>
-    <div id="settings-menu">
-      <div class="settings-row settings-choice" data-setting="language" tabindex="0" role="group" aria-labelledby="language-label" aria-describedby="language-value">
-        <span id="language-label">字幕语言</span>
-        <button type="button" tabindex="-1" data-direction="-1" aria-label="上一个字幕语言选项"></button>
-        <output id="language-value" class="settings-value"></output>
-        <button type="button" tabindex="-1" data-direction="1" aria-label="下一个字幕语言选项"></button>
-      </div>
-      <div class="settings-row settings-choice" data-setting="content" tabindex="0" role="group" aria-labelledby="content-label" aria-describedby="content-value">
-        <span id="content-label">字幕内容</span>
-        <button type="button" tabindex="-1" data-direction="-1" aria-label="上一个字幕内容选项"></button>
-        <output id="content-value" class="settings-value"></output>
-        <button type="button" tabindex="-1" data-direction="1" aria-label="下一个字幕内容选项"></button>
-      </div>
-      <div class="settings-row settings-choice" data-setting="mode" tabindex="0" role="group" aria-labelledby="mode-label" aria-describedby="mode-value">
-        <span id="mode-label">播放模式</span>
-        <button type="button" tabindex="-1" data-direction="-1" aria-label="上一个播放模式"></button>
-        <output id="mode-value" class="settings-value"></output>
-        <button type="button" tabindex="-1" data-direction="1" aria-label="下一个播放模式"></button>
-      </div>
-      <div class="settings-row settings-choice" data-setting="offset" tabindex="0" role="group" aria-labelledby="offset-label" aria-describedby="offset-value">
-        <span id="offset-label">字幕同步</span>
-        <button type="button" tabindex="-1" data-direction="-1" aria-label="字幕延后 0.1 秒"></button>
-        <output id="offset-value" class="settings-value"></output>
-        <button type="button" tabindex="-1" data-direction="1" aria-label="字幕提前 0.1 秒"></button>
-      </div>
-      <button class="settings-row settings-action" id="station-details-open" type="button">当前电台曲目</button>
-      <button class="settings-row settings-action" id="stop-radio" type="button">停止收听</button>
     </div>
-    <!-- private:start -->
-    <div id="settings-tools" hidden>
-      <button class="settings-row settings-action" id="gta-browse" type="button">电台目录</button>
-      <button class="settings-row settings-action" id="import-open" type="button">管理录音与字幕</button>
-      <button class="settings-row settings-action" id="diagnose-audio" type="button">测试本机音频兼容性</button>
-      <p class="hint" id="audio-diagnostic-result" role="status"></p>
-    </div>
-    <!-- private:end -->
+    <section id="gta-details" class="track-sheet" hidden>
+      <header class="track-header">
+        <button class="settings-header-button track-back" id="tracks-back" type="button">返回</button>
+        <div class="track-station">
+          <span class="now-mark" id="gta-detail-mark"></span>
+          <div class="track-station-copy">
+            <h2 id="gta-detail-title"></h2>
+            <p class="hint" id="gta-detail-info"></p>
+          </div>
+        </div>
+        <button class="settings-header-button settings-close" id="tracks-close" type="button" aria-label="关闭曲目">×</button>
+      </header>
+      <p class="hint" id="gta-track-hint"></p>
+      <div id="gta-track-scroll" class="track-scroll" tabindex="0" role="region" aria-label="曲目列表">
+        <ol id="gta-track-list" class="gta-track-list" aria-label="曲目单"></ol>
+      </div>
+    </section>
   </dialog>
   <!-- private:start -->
   <dialog id="import">

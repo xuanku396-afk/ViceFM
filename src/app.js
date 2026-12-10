@@ -144,7 +144,7 @@ function loadTimeline(station) {
     Object.assign(station, prepare({ ...station, ...data }));
     checkedTimelines.add(station);
     render();
-    if (detailStation === station && $("gta-details").open) openStationDetails(station);
+    if (detailStation === station && viewingTracks()) renderTrackList(station);
     if (errors.length && station === active) status("部分时间轴暂不可用 · " + errors[0].message);
   }).catch(error => {
     if (!controller.signal.aborted && active === station) status(error.message);
@@ -158,7 +158,7 @@ function loadTimeline(station) {
 function refreshTimelines(extra = []) {
   const audible = onAirStation(radio.snapshot());
   const focused = stations.find(station => station.id === focusedStation);
-  const desired = new Set([active, audible, focused, detailStation && $("gta-details").open ? detailStation : null, ...extra]);
+  const desired = new Set([active, audible, focused, viewingTracks() ? detailStation : null, ...extra]);
   for (const [station, job] of pendingTimelines) {
     if (desired.has(station)) continue;
     pendingTimelines.delete(station);
@@ -491,11 +491,26 @@ function renderCaption(playback = radio.snapshot(), station = onAirStation(playb
 }
 
 let detailStation;
+let currentTrackButton;
+let positionTrackOnOpen = false;
+let trackScrollTimer;
+let returnToCatalog;
+const trackButtons = new Map();
+const trackScroll = $("gta-track-scroll");
 
-function openStationDetails(station = active) {
+function openStationDetails(station = active, catalogButton) {
   if (!station) return;
+  returnToCatalog = catalogButton;
   detailStation = station;
+  positionTrackOnOpen = true;
+  renderTrackList(station);
+  showSettingsView(settingsTracks, $("tracks-back"));
+  trackScroll.scrollTop = 0;
+  updateCurrentTrack(radio.snapshot());
   loadTimeline(station);
+}
+
+function renderTrackList(station) {
   setText($("gta-detail-title"), station.name);
   $("gta-detail-mark").replaceChildren(stationFace(station));
   $("gta-detail-mark").hidden = !station.logo;
@@ -506,25 +521,58 @@ function openStationDetails(station = active) {
   setText($("gta-track-hint"), timeCodes.length
     ? (verified ? "" : "参考曲目单 · 时间码对应目录中的录音版本")
     : "此版本暂无曲目时间轴。");
+  const previousScroll = trackScroll.scrollTop;
+  trackButtons.clear();
+  currentTrackButton = undefined;
   const rows = timeCodes.map(segment => {
     const row = document.createElement("li");
     const button = document.createElement(verified ? "button" : "div");
-    button.className = verified ? "quiet track-entry" : "track-entry";
+    button.className = "track-entry";
     if (verified) {
       button.type = "button";
       button.dataset.start = segment.start;
+      trackButtons.set(segment.start, button);
     }
     const timestamp = document.createElement("time");
     timestamp.textContent = formatTime(segment.start);
+    const copy = document.createElement("span");
+    copy.className = "track-copy";
     const title = document.createElement("span");
-    title.textContent = segment.artist ? segment.title + " · " + segment.artist : segment.title;
-    button.append(timestamp, title);
+    title.className = "track-title";
+    title.textContent = segment.title;
+    copy.append(title);
+    if (segment.artist) {
+      const artist = document.createElement("span");
+      artist.className = "track-artist";
+      artist.textContent = " · " + segment.artist;
+      copy.append(artist);
+    }
+    button.append(timestamp, copy);
     row.append(button);
     return row;
   });
   $("gta-track-list").replaceChildren(...rows);
-  if (!$("gta-details").open) $("gta-details").showModal();
-  render();
+  trackScroll.scrollTop = previousScroll;
+  updateCurrentTrack(radio.snapshot());
+}
+
+function updateCurrentTrack(playback) {
+  if (!viewingTracks()) return;
+  const segment = playback.playing && playback.audible === detailStation?.id
+    ? cueAt(detailStation.segmentIndex, playback.time) : undefined;
+  const button = trackButtons.get(segment?.start);
+  if (currentTrackButton !== button) {
+    currentTrackButton?.removeAttribute("aria-current");
+    button?.setAttribute("aria-current", "true");
+    currentTrackButton = button;
+  }
+  if (!positionTrackOnOpen || !button || !trackScroll.clientHeight) return;
+  positionTrackOnOpen = false;
+  const item = button.getBoundingClientRect();
+  const viewport = trackScroll.getBoundingClientRect();
+  if (item.top < viewport.top || item.bottom > viewport.bottom) {
+    trackScroll.scrollTop += item.top - viewport.top - (trackScroll.clientHeight - item.height) / 2;
+  }
 }
 
 function updateMediaSession(station, title, playing) {
@@ -562,19 +610,15 @@ function render() {
   setText($("track-title"), track && track !== station.name ? track : stationGenre(station));
   setText($("track-artist"), artist ? "· " + artist : "");
   updateMediaSession(station, title, playback.playing);
-  if ($("gta-details").open) {
-    const currentTrack = segment ? String(segment.start) : "";
-    for (const button of $("gta-track-list").querySelectorAll("button")) {
-      const current = detailStation?.id === active.id && button.dataset.start === currentTrack;
-      if (current) button.setAttribute("aria-current", "true");
-      else if (button.hasAttribute("aria-current")) button.removeAttribute("aria-current");
-    }
-  }
+  updateCurrentTrack(playback);
   renderCaption(playback, station);
 }
 
 const settingsDialog = $("settings");
+const settingsHome = $("settings-home");
 const settingsMenu = $("settings-menu");
+const settingsTracks = $("gta-details");
+let finishSettingsSwitch;
 const settingsLabels = {
   language: { both: "双语", zh: "中文优先", en: "原文", off: "关闭" },
   mode: { live: "连续电台", resume: "断点续播" },
@@ -634,6 +678,64 @@ function setSettingsTools(open) {
   setText($("settings-tools-open"), open ? "返回" : "本机工具");
 }
 
+function viewingTracks() {
+  return settingsDialog.open && settingsDialog.classList.contains("is-track-view");
+}
+
+function showSettingsView(view, focus) {
+  const previous = viewingTracks() ? settingsTracks : settingsHome;
+  const animate = settingsDialog.open && view !== previous && !reducedMotion.matches;
+  const start = animate ? settingsDialog.getBoundingClientRect() : undefined;
+  const outgoingWidth = animate ? previous.getBoundingClientRect().width : 0;
+  const outgoingOpacity = animate ? Number(getComputedStyle(previous).opacity) : 1;
+  const incomingOpacity = animate && !view.hidden ? Number(getComputedStyle(view).opacity) : 0;
+  finishSettingsSwitch?.();
+  const tracks = view === settingsTracks;
+  settingsHome.hidden = tracks;
+  settingsTracks.hidden = !tracks;
+  settingsDialog.classList.toggle("is-track-view", tracks);
+  settingsDialog.setAttribute("aria-labelledby", tracks ? "gta-detail-title" : "settings-title");
+
+  if (!settingsDialog.open) {
+    settingsDialog.showModal();
+    settingsDialog.getBoundingClientRect();
+    settingsDialog.classList.add("is-entered");
+  } else if (animate) {
+    const end = settingsDialog.getBoundingClientRect();
+    view.style.width = view.getBoundingClientRect().width + "px";
+    view.classList.add("settings-incoming");
+    previous.style.width = outgoingWidth + "px";
+    previous.classList.add("settings-outgoing");
+    previous.inert = true;
+    previous.hidden = false;
+    settingsDialog.classList.add("is-switching-view");
+    const duration = 250;
+    const size = settingsDialog.animate(
+      [start, end].map(({ width, height }) => ({ width: width + "px", height: height + "px" })),
+      { duration, easing: "cubic-bezier(.22,.7,.25,1)" });
+    const outgoing = previous.animate([{ opacity: outgoingOpacity }, { opacity: 0 }], { duration: 140, fill: "forwards" });
+    const incoming = view.animate(
+      [{ opacity: incomingOpacity }, { opacity: incomingOpacity, offset: .24 }, { opacity: 1 }], { duration });
+    const finish = () => {
+      if (finishSettingsSwitch !== finish) return;
+      finishSettingsSwitch = undefined;
+      previous.hidden = true;
+      previous.inert = false;
+      previous.style.removeProperty("width");
+      previous.classList.remove("settings-outgoing");
+      view.style.removeProperty("width");
+      view.classList.remove("settings-incoming");
+      settingsDialog.classList.remove("is-switching-view");
+      outgoing.cancel();
+      incoming.cancel();
+      size.cancel();
+    };
+    finishSettingsSwitch = finish;
+    size.finished.then(finish, finish);
+  }
+  focus?.focus({ preventScroll: true });
+}
+
 async function closeSettings() {
   if (!settingsDialog.classList.contains("is-entered")) return false;
   settingsDialog.classList.remove("is-entered");
@@ -653,10 +755,7 @@ $("settings-open").addEventListener("click", event => {
   pressedBackdrop = false;
   setSettingsTools(false);
   renderSettings();
-  settingsDialog.showModal();
-  settingsDialog.getBoundingClientRect();
-  settingsDialog.classList.add("is-entered");
-  if (event.detail === 0) settingsMenu.firstElementChild.focus();
+  showSettingsView(settingsHome, event.detail === 0 ? settingsMenu.firstElementChild : undefined);
 });
 $("settings-close").addEventListener("click", closeSettings);
 settingsDialog.addEventListener("cancel", event => {
@@ -671,7 +770,7 @@ settingsDialog.addEventListener("click", event => {
   pressedBackdrop = false;
 });
 settingsDialog.addEventListener("keydown", event => {
-  if (settingsMenu.hidden || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (viewingTracks() || settingsMenu.hidden || event.altKey || event.ctrlKey || event.metaKey) return;
   const row = event.target.closest(".settings-row");
   if (event.key === "ArrowUp" || event.key === "ArrowDown") {
     event.preventDefault();
@@ -741,21 +840,40 @@ $("stop-radio").addEventListener("click", () => {
 });
 $("gta-track-list").addEventListener("click", event => {
   const button = event.target.closest("button[data-start]");
-  if (!button || !detailStation) return;
-  $("gta-details").close();
+  if (!button || !detailStation || !viewingTracks()) return;
+  closeSettings();
   choose(detailStation.id, true);
   adjustPosition(Number(button.dataset.start));
+});
+trackScroll.addEventListener("scroll", () => {
+  if (!viewingTracks()) return;
+  positionTrackOnOpen = false;
+  trackScroll.classList.add("is-scrolling");
+  clearTimeout(trackScrollTimer);
+  trackScrollTimer = setTimeout(() => trackScroll.classList.remove("is-scrolling"), 700);
+}, { passive: true });
+$("tracks-close").addEventListener("click", closeSettings);
+$("tracks-back").addEventListener("click", async () => {
+  if (!settingsDialog.classList.contains("is-entered")) return;
+  const catalogButton = returnToCatalog;
+  if (catalogButton) {
+    if (!await closeSettings()) return;
+    $("import").showModal();
+    catalogButton.focus({ preventScroll: true });
+  } else {
+    showSettingsView(settingsHome, $("station-details-open"));
+  }
 });
 $("gta-catalog")?.addEventListener("click", event => {
   const button = event.target.closest("button[data-reference]");
   if (!button) return;
   $("import").close();
   openStationDetails(stations.find(station => station.id === button.dataset.reference ||
-    station.catalogId === button.dataset.reference));
+    station.catalogId === button.dataset.reference), button);
 });
 
-$("station-details-open").addEventListener("click", async () => {
-  if (await closeSettings()) openStationDetails();
+$("station-details-open").addEventListener("click", () => {
+  if (settingsDialog.classList.contains("is-entered")) openStationDetails();
 });
 $("import-open")?.addEventListener("click", async () => {
   if (!await closeSettings()) return;

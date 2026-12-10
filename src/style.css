@@ -120,7 +120,8 @@ button, select, summary, input::file-selector-button { -webkit-tap-highlight-col
   white-space: nowrap;
   transform: translateY(-.5px);
 }
-.wordmark > span { margin-inline-start: .055em; color: #f8b8ce; font-size: .77em; letter-spacing: -.045em; }
+.wordmark-v { position: relative; inset-inline-start: -.045em; }
+.wordmark-fm { margin-inline-start: .055em; color: #f8b8ce; font-size: .77em; letter-spacing: -.045em; }
 .brand:focus-visible { outline: none; opacity: .73; }
 
 @property --station-ring-unit {
@@ -397,6 +398,19 @@ dialog h2 { margin: 0 0 16px; font-size: 24px; font-weight: 800; letter-spacing:
 }
 #settings.is-entered, #settings.is-entered::backdrop { opacity: 1; }
 #settings.is-entered { transform: none; }
+#settings.is-track-view { width: min(536px, calc(100% - 32px)); }
+#settings.is-switching-view { overflow: hidden; }
+#settings-home { max-height: calc(100dvh - 64px); overflow: auto; }
+.settings-incoming, .settings-outgoing {
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+}
+.settings-incoming { position: relative; }
+.settings-outgoing {
+  position: absolute;
+  inset-block-start: 16px;
+  pointer-events: none;
+}
 body:has(#settings[open]) > .artwork { transition: filter 220ms ease; }
 body:has(#settings.is-entered) > .artwork { filter: blur(24px); }
 .settings-header {
@@ -458,7 +472,7 @@ body:has(#settings.is-entered) > .artwork { filter: blur(24px); }
   transform: rotate(45deg);
 }
 .settings-choice > button[data-direction="-1"]::after { transform: rotate(225deg); }
-#settings :is(.settings-row, .settings-header-button, .settings-choice > button):focus-visible {
+#settings :is(.settings-row, .settings-header-button, .settings-choice > button, button.track-entry, .track-scroll):focus-visible {
   outline: none;
   background-color: #eabcf029;
 }
@@ -467,7 +481,7 @@ body:has(#settings.is-entered) > .artwork { filter: blur(24px); }
   --settings-arrow-pointer: auto;
 }
 @media (hover: hover) {
-  .settings-row:not(:disabled):hover, .settings-header-button:hover { background-color: #eabcf01c; }
+  .settings-row:not(:disabled):hover, .settings-header-button:hover, button.track-entry:hover { background-color: #eabcf01c; }
   .settings-choice:hover { --settings-arrow-opacity: 1; --settings-arrow-pointer: auto; }
   .settings-choice > button:hover { background-color: #eabcf022; }
 }
@@ -521,19 +535,56 @@ button:disabled, input:disabled { opacity: .58; cursor: default; }
 .gta-catalog .quiet { padding-inline: 0; text-align: left; }
 #gta-result:empty { display: none; }
 #gta-station-choice { max-width: calc(100% - 44px); font-weight: 750; padding-left: 0; }
-#gta-detail-info { margin-block: 4px 10px; }
-#gta-details h3 { margin: 18px 0 4px; font-size: 15px; }
-.track-sheet { max-width: min(500px, calc(100% - 32px)); }
-.track-header { display: flex; align-items: center; gap: 14px; padding-right: 40px; }
-.track-header h2, .track-header .hint { margin: 0; }
-.track-header .hint { margin-top: 4px; }
-#audio-diagnostic-result:empty, #gta-track-hint:empty { display: none; }
-.gta-track-list .track-entry {
-  display: grid; grid-template-columns: 61px minmax(0, 1fr);
-  gap: 8px; align-items: center; width: 100%; text-align: left;
+.track-sheet { display: flex; flex-direction: column; max-height: calc(100dvh - 64px); }
+.track-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
 }
-.gta-track-list time { font: 500 11px/1.2 var(--mono); color: var(--dim); }
-.gta-track-list .track-entry[aria-current="true"] { color: var(--coral); }
+.track-back { min-width: 44px; }
+.track-station { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.track-station-copy { min-width: 0; }
+.track-station h2, #gta-detail-info { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track-station h2 { margin: 0; font-size: clamp(16px, 3.6vw, 21px); font-weight: 750; line-height: 1.18; }
+#gta-detail-info { margin-top: 4px; color: #dec6df; }
+#gta-track-hint { margin: 0 12px 9px; }
+#audio-diagnostic-result:empty, #gta-track-hint:empty { display: none; }
+.track-scroll {
+  --track-scroll-thumb: transparent;
+  min-height: 0;
+  max-height: min(53dvh, 450px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 9px;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--track-scroll-thumb) transparent;
+}
+.track-scroll.is-scrolling { --track-scroll-thumb: #efd0f368; }
+.track-scroll::-webkit-scrollbar { width: 5px; }
+.track-scroll::-webkit-scrollbar-thumb { border-radius: 5px; background: var(--track-scroll-thumb); }
+.gta-track-list { margin: 0; }
+.track-entry {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: transparent;
+  text-align: start;
+  font-size: 14px;
+  font-weight: 660;
+  transition: background-color 140ms ease;
+}
+.track-entry time { color: #c1a8c4; font: 500 11px/1.2 var(--mono); }
+.track-copy { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.track-artist { color: #dbc5df; font-size: .88em; font-weight: 500; }
+.track-entry[aria-current="true"] .track-title { color: #ffc0d8; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (max-width: 669px) {
