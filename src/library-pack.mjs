@@ -13,9 +13,11 @@ const formats = {
 export function mediaURL(value, base) {
   const url = new URL(value, base);
   const local = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+  // A phone preview can serve its own catalog and media from one LAN origin.
+  const sameOrigin = url.origin === globalThis.location?.origin && url.origin === new URL(base).origin;
   if (typeof value !== "string" || !value.trim() || url.username || url.password ||
-      (url.protocol !== "https:" && !(url.protocol === "http:" && local))) {
-    throw new Error("请使用 HTTPS 音源或本机回环地址。");
+      (url.protocol !== "https:" && !(url.protocol === "http:" && (local || sameOrigin)))) {
+    throw new Error("请使用 HTTPS 音源或本站提供的媒体。");
   }
   url.hash = "";
   return url.href;

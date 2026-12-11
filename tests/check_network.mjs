@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { verifyRange } from "../src/library-pack.mjs";
+import { mediaURL, verifyRange } from "../src/library-pack.mjs";
 
 const url = "https://media.example.com/test.ogg";
 let requests = 0;
@@ -33,3 +33,13 @@ globalThis.fetch = async () => {
 await assert.rejects(verifyRange(url, 256, controller.signal), { name: "AbortError" });
 assert.equal(requests, 1);
 console.log("Range fetch retries transient failures at most twice and cancels pending backoff.");
+
+const preview = "http://192.168.1.10:3018";
+const manifest = preview + "/phone/media-manifest.json";
+globalThis.location = { origin: preview };
+assert.equal(mediaURL("./media/test.ogg", manifest), preview + "/phone/media/test.ogg");
+assert.throws(() => mediaURL("http://192.168.1.11/test.ogg", manifest));
+assert.throws(() => mediaURL(preview + "/test.ogg", "https://example.com/catalog.json"));
+assert.throws(() => mediaURL("http://user@192.168.1.10:3018/test.ogg", manifest));
+delete globalThis.location;
+console.log("LAN preview accepts same-origin HTTP media and rejects insecure cross-origin media.");

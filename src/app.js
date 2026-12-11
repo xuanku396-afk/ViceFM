@@ -55,7 +55,7 @@ const radio = createRadio({
 });
 const meter = createMeter(radio, $("meter"));
 const deck = createStationDeck($("stations"), {
-  select: id => choose(id, true), face: stationFace, describe: stationGenre, preview: previewStation,
+  select: (id, preservePlayback) => choose(id, preservePlayback ? wantsPlayback : true), face: stationFace, describe: stationGenre, preview: previewStation,
 });
 
 document.addEventListener("pointerdown", event => {

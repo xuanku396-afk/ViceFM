@@ -25,11 +25,20 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
   let committing = false;
   let held = false;
   let gesture;
+  let touch;
+  let touchFrame;
+  let touchProgress;
+  let resizeFrame;
+  let mobileInsets;
+  const gestureSurface = document.createElement("span");
+  gestureSurface.className = "dial-gesture-surface";
+  gestureSurface.setAttribute("aria-hidden", "true");
   let previousFocus;
   let suppressClickUntil = 0;
   let step = 60;
   let width = innerWidth;
   let height = innerHeight;
+  const mobile = matchMedia("(hover: none) and (pointer: coarse)");
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const animationByTile = new WeakMap();
   const tileGeometry = new WeakMap();
@@ -51,8 +60,114 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
     return "none";
   }
 
+  function measureMobileDeck() {
+    const style = getComputedStyle(deck);
+    mobileInsets = {
+      left: parseFloat(style.paddingLeft) || 0, right: parseFloat(style.paddingRight) || 0,
+      top: parseFloat(style.paddingTop) || 0, bottom: parseFloat(style.paddingBottom) || 0,
+    };
+    width = deck.clientWidth || innerWidth;
+    height = deck.clientHeight || innerHeight;
+  }
+
+  function paintMobile(position, duration) {
+    const compact = width < 670;
+    const dockSize = compact ? 46 : 54;
+    const openSize = Math.min(125, Math.max(75, width * .092));
+    const openStep = openSize + (compact ? 17 : 30);
+    const progress = touchProgress ?? Number(expanded);
+    const { left, right, top, bottom } = mobileInsets;
+    const size = dockSize + (openSize - dockSize) * progress;
+    const center = (width + left - right) / 2;
+    const usableHeight = height - top - bottom;
+    const dockY = top + Math.min(94, width > height ? Math.max(89, usableHeight * .26)
+      : Math.max(compact ? 76 : 85, usableHeight * .117));
+    const openY = top + usableHeight * .455;
+    const y = dockY + (openY - dockY) * progress;
+    const feather = compact ? 38 : 57;
+    step = (dockSize + (compact ? 11 : 14)) * (1 - progress) + openStep * progress;
+    const moveTime = duration + "ms";
+    if (deck.style.getPropertyValue("--move-time") !== moveTime) deck.style.setProperty("--move-time", moveTime);
+    const tuning = progress.toFixed(4);
+    const body = document.body.style;
+    if (body.getPropertyValue("--tune") !== tuning) body.setProperty("--tune", tuning);
+    const labelWidth = Math.round(openStep - 5);
+    const labelY = Math.round(y + size * .55 + (compact ? 13 : 16));
+    const animate = duration > 0 && !motion.matches;
+    // An interrupted snap needs its live bounds once. During a drag there are
+    // no geometry reads and only tiles intersecting the deck receive writes.
+    const previous = animate ? buttons.map(button => {
+      if (button.style.visibility === "hidden") return undefined;
+      const animation = animationByTile.get(button);
+      return animation?.pending || animation?.playState === "running" || animation?.playState === "paused"
+        ? button.getBoundingClientRect() : tileGeometry.get(button);
+    }) : [];
+
+    for (let index = 0; index < buttons.length; index += 1) {
+      const button = buttons[index];
+      const label = labels[index];
+      const delta = wrapIndex(index - position + buttons.length / 2, buttons.length) - buttons.length / 2;
+      const centerX = center + delta * step;
+      const selected = button.classList.contains("is-selected");
+      const tile = Math.round(size * (selected ? 1.075 : 1));
+      const x = Math.round(centerX - tile / 2);
+      const tileY = Math.round(y - tile / 2);
+      const offscreen = x + tile < left - feather || x > width - right + feather;
+      if (offscreen && button.style.visibility === "hidden") continue;
+      const before = previous[index];
+      animationByTile.get(button)?.cancel();
+      animationByTile.delete(button);
+      if (offscreen && !before) {
+        button.style.visibility = "hidden";
+        label.style.visibility = "hidden";
+        continue;
+      }
+
+      if (button.style.visibility) button.style.visibility = "";
+      if (label.style.visibility) label.style.visibility = "";
+      const factor = tile / dockSize;
+      const transform = "translate(" + x + "px," + tileY + "px) scale(" + factor + ")";
+      tileGeometry.set(button, { x, y: tileY, width: tile });
+      const dockPixels = dockSize + "px";
+      if (button.style.getPropertyValue("--tile") !== dockPixels) button.style.setProperty("--tile", dockPixels);
+      button.style.transform = transform;
+      const ringUnit = 1 / factor;
+      if (selected) button.style.setProperty("--station-ring-unit", ringUnit);
+      if (before && (Math.abs(before.x - x) > .5 || Math.abs(before.y - tileY) > .5 ||
+          Math.abs(before.width - tile) > .5)) {
+        const start = { transform: "translate(" + before.x + "px," + before.y + "px) scale(" + before.width / dockSize + ")" };
+        const end = { transform };
+        if (selected) {
+          start["--station-ring-unit"] = dockSize / before.width;
+          end["--station-ring-unit"] = ringUnit;
+        }
+        const animation = button.animate([start, end], { duration, easing });
+        animation.startTime = document.timeline.currentTime;
+        animationByTile.set(button, animation);
+      }
+      const edge = Math.min(centerX - left, width - right - centerX) + feather * .44;
+      const opacity = Math.max(0, Math.min(1, edge / feather));
+      button.style.opacity = (opacity * (selected ? 1 : .91)).toFixed(3);
+      const blur = progress * Math.max(0, 1 - edge / feather) * 1.25;
+      button.classList.toggle("near-edge", blur > 0);
+      if (blur > 0) button.style.setProperty("--edge-blur", blur.toFixed(2) + "px");
+      button.style.maskImage = progress ? featherAt(x - left, tile, width - left - right, feather) : "none";
+      label.style.opacity = (opacity * progress).toFixed(3);
+      if (!progress) continue;
+      const labelX = Math.round(centerX - labelWidth / 2);
+      const labelPixels = labelWidth + "px";
+      if (label.style.getPropertyValue("--label-width") !== labelPixels) label.style.setProperty("--label-width", labelPixels);
+      label.style.transform = "translate(" + labelX + "px," + labelY + "px)";
+      label.style.maskImage = featherAt(labelX - left, labelWidth, width - left - right, feather);
+    }
+  }
+
   function paint(position = focus, duration = 208) {
-    if (!buttons.length) return;
+    if (!buttons.length || document.hidden) return;
+    if (mobile.matches) {
+      paintMobile(position, duration);
+      return;
+    }
     const compact = width < 670;
     const base = compact ? 46 : 54;
     const targetSize = expanded ? Math.min(125, Math.max(75, width * .092)) : base;
@@ -96,6 +211,7 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
       // Even offscreen tiles keep animating vertically so a reversal can bring them in at the same height.
       const initialX = wrapped && x < 0 ? Math.min(x, -before.width) : wrapped ? x : before?.x;
       button.classList.toggle("position-wrap", Boolean(wrapped));
+      if (button.style.visibility) button.style.visibility = "";
       const finalTransform = "translate(" + x + "px," + top + "px)";
       animationByTile.get(button)?.cancel();
       button.style.setProperty("--tile", size + "px");
@@ -173,7 +289,7 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
     focusAt(index, keyboard, 310);
   }
 
-  function close(commit) {
+  function close(commit, preservePlayback = false) {
     if (!expanded) return;
     const next = buttons[wrapIndex(focus, buttons.length)];
     expanded = false;
@@ -182,7 +298,7 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
     if (commit && next) {
       // Selection can synchronously call sync(); draw the return once the focus is resolved.
       committing = true;
-      try { select(next.dataset.station); }
+      try { select(next.dataset.station, preservePlayback); }
       finally { committing = false; }
     } else {
       const original = indexOf(activeId);
@@ -232,7 +348,8 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
       button.append(mark, fallback, makeStationRing());
       return button;
     });
-    deck.replaceChildren(...buttons.flatMap((button, index) => [button, labels[index]]));
+    deck.replaceChildren(gestureSurface, ...buttons.flatMap((button, index) => [button, labels[index]]));
+    if (mobile.matches) measureMobileDeck();
     focus = Math.max(0, current);
     activeId = selected;
     updateButtons();
@@ -240,10 +357,38 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
   }
 
   motion.addEventListener("change", () => paint(focus, 0));
-  window.addEventListener("resize", () => {
-    width = innerWidth;
-    height = innerHeight;
-    paint(focus, 0);
+  function resize() {
+    if (resizeFrame || document.hidden) return;
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      if (mobile.matches) {
+        finishTouch(false);
+        measureMobileDeck();
+      } else {
+        width = innerWidth;
+        height = innerHeight;
+        for (const label of labels) {
+          label.style.removeProperty("visibility");
+          label.style.removeProperty("opacity");
+          label.style.removeProperty("transform");
+        }
+      }
+      paint(focus, 0);
+    });
+  }
+  window.addEventListener("resize", resize);
+  window.visualViewport?.addEventListener("resize", () => { if (mobile.matches) resize(); });
+  mobile.addEventListener("change", resize);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      cancelAnimationFrame(touchFrame);
+      touchFrame = 0;
+      finishTouch(false);
+    } else {
+      updateButtons();
+      notifyPreview();
+      resize();
+    }
   });
 
   document.addEventListener("keydown", event => {
@@ -271,6 +416,7 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
   });
   window.addEventListener("blur", () => {
     held = false;
+    finishTouch(false);
     if (expanded && !gesture) close(false);
   });
 
@@ -281,7 +427,7 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
     if (index < 0) return;
     if (expanded) {
       focus = nearest(index);
-      close(true);
+      close(true, mobile.matches);
     } else {
       select(button.dataset.station);
       focusAt(nearest(index));
@@ -289,10 +435,97 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
   });
 
   deck.addEventListener("contextmenu", event => {
-    if (gesture) event.preventDefault();
+    if (gesture || touch) event.preventDefault();
   });
 
+  function beginTouch(event) {
+    if (!event.isPrimary || event.button !== 0 || held && !expanded || document.querySelector("dialog[open]")) return;
+    if (!event.target.closest(".station, .dial-gesture-surface")) return;
+    const { left, right } = mobileInsets;
+    if (event.clientX < Math.max(24, left) || event.clientX > width - Math.max(24, right)) return;
+    touch = { id: event.pointerId, startX: event.clientX, startY: event.clientY,
+      dx: 0, dy: 0, speed: 0, at: performance.now(), from: focus, spacing: step, opened: expanded };
+  }
+
+  function drawTouch() {
+    touchFrame = 0;
+    if (!touch || document.hidden) return;
+    if (touch.axis === "x") {
+      const position = touch.from - touch.dx / touch.spacing;
+      const next = Math.round(position);
+      if (next !== focus) {
+        focus = next;
+        updateButtons();
+        notifyPreview();
+      }
+      paint(position, 0);
+    } else if (touch.axis === "y") {
+      const travel = Math.min(250, Math.max(105, height * .29));
+      touchProgress = Math.max(0, Math.min(1, Number(touch.opened) + touch.dy / travel));
+      paint(focus, 0);
+    }
+  }
+
+  function moveTouch(event) {
+    const dx = event.clientX - touch.startX;
+    const dy = event.clientY - touch.startY;
+    if (!touch.axis) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 9) return;
+      touch.moved = true;
+      if (Math.abs(dx) > Math.abs(dy) * 1.22) touch.axis = touch.opened ? "x" : "ignore";
+      else if (Math.abs(dy) > Math.abs(dx) * 1.22) touch.axis = "y";
+      else return;
+      if (touch.axis !== "ignore") {
+        if (event.isTrusted) deck.setPointerCapture(event.pointerId);
+        document.body.classList.add("is-touch-dragging");
+      }
+    }
+    const now = performance.now();
+    const change = touch.axis === "x" ? dx - touch.dx : dy - touch.dy;
+    const speed = change / Math.max(8, now - touch.at);
+    touch.speed = touch.speed * .5 + speed * .5;
+    touch.dx = dx;
+    touch.dy = dy;
+    touch.at = now;
+    if (touch.axis !== "ignore" && !touchFrame) touchFrame = requestAnimationFrame(drawTouch);
+  }
+
+  function finishTouch(commit) {
+    if (!touch) return;
+    cancelAnimationFrame(touchFrame);
+    if (touchFrame) drawTouch();
+    touchFrame = 0;
+    const previous = touch;
+    touch = null;
+    if (previous.moved) suppressClickUntil = performance.now() + 125;
+    if (!previous.axis) return;
+    touchProgress = undefined;
+    document.body.classList.remove("is-touch-dragging");
+    if (previous.axis === "ignore") return;
+    if (document.hidden) {
+      if (previous.axis === "x") focus = previous.from;
+      return;
+    }
+    const speed = performance.now() - previous.at < 120 ? previous.speed : 0;
+    if (previous.axis === "x") {
+      const drift = Math.max(-1.75, Math.min(1.75, speed * 105 / previous.spacing));
+      const index = commit ? Math.round(previous.from - previous.dx / previous.spacing - drift) : previous.from;
+      focusAt(index, false, 240);
+      return;
+    }
+    const direction = previous.opened ? -1 : 1;
+    const distance = previous.dy * direction;
+    if (commit && (distance > 50 || (distance > 23 && speed * direction > .35))) {
+      if (previous.opened) close(true, true);
+      else open();
+    } else paint(focus, 240);
+  }
+
   deck.addEventListener("pointerdown", event => {
+    if (event.pointerType === "touch" && mobile.matches) {
+      beginTouch(event);
+      return;
+    }
     if (!event.isPrimary || event.button !== 0 || !event.target.closest("button")) return;
     gesture = { id: event.pointerId, start: event.clientX, startY: event.clientY,
       at: performance.now(), x: event.clientX, position: focus, speed: 0, dragged: false };
@@ -303,6 +536,10 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
     }
   });
   window.addEventListener("pointermove", event => {
+    if (touch?.id === event.pointerId) {
+      moveTouch(event);
+      return;
+    }
     if (!gesture || event.pointerId !== gesture.id) return;
     const displacement = event.clientX - gesture.start;
     if (!gesture.dragged && Math.abs(event.clientY - gesture.startY) > 10 && Math.abs(displacement) < 7) {
@@ -332,6 +569,10 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
   }, { passive: true });
 
   function finishGesture(event, commit) {
+    if (touch?.id === event.pointerId) {
+      finishTouch(commit);
+      return;
+    }
     if (!gesture || event.pointerId !== gesture.id) return;
     clearTimeout(gesture.timer);
     const previous = gesture;

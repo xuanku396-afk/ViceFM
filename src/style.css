@@ -611,6 +611,43 @@ button:disabled, input:disabled { opacity: .58; cursor: default; }
   .caption-panel { bottom: 96px; }
   .caption-content { font-size: clamp(15px, 1.85vw, 24px); }
 }
+
+@media (hover: none) and (pointer: coarse) {
+  html, body { height: 100dvh; overscroll-behavior: auto none; }
+  .masthead { top: max(9px, env(safe-area-inset-top)); }
+  .scene.is-poster .scene-image {
+    object-fit: cover;
+    object-position: var(--poster-x, 50%) var(--poster-y, 50%);
+  }
+  .station-deck {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .dial-gesture-surface {
+    position: absolute;
+    inset: max(48px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+      max(100px, calc(env(safe-area-inset-bottom) + 81px)) max(24px, env(safe-area-inset-left));
+    pointer-events: auto;
+    touch-action: none;
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  body.is-tuning .dial-gesture-surface {
+    inset-block: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-bottom));
+  }
+  .station { transform-origin: top left; }
+  .station-copy {
+    top: 0;
+    left: 0;
+    transition: transform var(--move-time, 310ms) var(--spring), opacity 150ms ease;
+  }
+  .radio-status { bottom: max(23px, calc(env(safe-area-inset-bottom) + 8px)); }
+  .caption-panel { bottom: max(clamp(98px, 18dvh, 185px), calc(env(safe-area-inset-bottom) + 78px)); }
+  body.is-touch-dragging .artwork { --art-tune: var(--tune); }
+  body.is-touch-dragging :is(.station, .station-copy, .scene-image, .scene-lyric, .tune-veil, .caption-panel, .masthead, .radio-status) {
+    transition: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
   #settings::backdrop { transition-duration: 0ms; }

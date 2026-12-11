@@ -8,6 +8,53 @@ const scenes = {
 };
 
 
+// Image-space focal points picked on the original artwork for the mobile cover crop.
+const posterFocus = {
+  __proto__: null,
+  "flash-fm": [.58, .55],
+  "cocoteo-fm": [.57, .55],
+  "dirty-south-classics": [.60, .57],
+  "back-country-radio": [.64, .57],
+  "afrobank-fm": [.64, .46],
+  "the-chamber-106-6": [.51, .56],
+  "vice-city-fm": [.62, .53],
+  "v-rock": [.66, .53],
+  "emotion-98-3": [.67, .57],
+  "vcrr": [.72, .54],
+  "honey-fm": [.61, .61],
+  "stockyard-fm": [.65, .52],
+  "worldwide-fm": [.76, .51],
+  "circoloco-records-radio": [.59, .58],
+  "kaleidoscope-fm": [.25, .56],
+  "radio-la-ola": [.32, .56],
+  "radio-on-u": [.70, .52],
+  "gloriana-blues-radio": [.46, .57],
+  "leonida-jazz-radio": [.32, .55],
+  "symphony-fm": [.76, .52],
+  "the-vault-radio": [.66, .59],
+  "the-wipe": [.42, .52],
+  "the-sniper-of-la-perle": [.58, .54],
+  "wktt": [.48, .47],
+  "drunk-kings": [.57, .59],
+  "final-act": [.27, .55],
+  "fuck-marry-murder": [.51, .53],
+  "the-safe-trap": [.68, .37],
+  "vice-city-true-stories": [.67, .52],
+};
+
+const centerFocus = [.5, .5];
+
+function coverPosition(image, width, height, [x, y]) {
+  const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
+  function align(point, size, frame) {
+    const overflow = size - frame;
+    return overflow > 0 ? Math.max(0, Math.min(1, (point * size - frame / 2) / overflow)) : .5;
+  }
+  // In wide crops keep the original title area along the top of the poster.
+  const vertical = width > height ? Math.min(y, .44) : y;
+  return [align(x, scale * image.naturalWidth, width), align(vertical, scale * image.naturalHeight, height)];
+}
+
 export function stationGenre(station) {
   return station.genre;
 }
@@ -61,16 +108,17 @@ function defaultScene(station) {
 function stationScene(station) {
   const fallback = defaultScene(station);
   const file = station.poster ?? stationArtwork[station.catalogId];
-  return file ? { file, key: file, color: fallback.color, poster: true } : fallback;
+  return file ? { file, key: file, color: fallback.color, poster: true,
+    focus: posterFocus[station.catalogId] ?? centerFocus } : fallback;
 }
 
-function drawImage(context, image, fit, anchor = .5, padding = 0) {
+function drawImage(context, image, fit, anchor = .5, padding = 0, vertical = .5) {
   const width = context.canvas.width - 2 * padding;
   const height = context.canvas.height - 2 * padding;
   const scale = fit(width / image.naturalWidth, height / image.naturalHeight);
   const w = image.naturalWidth * scale;
   const h = image.naturalHeight * scale;
-  context.drawImage(image, padding + (width - w) * anchor, padding + (height - h) / 2, w, h);
+  context.drawImage(image, padding + (width - w) * anchor, padding + (height - h) * vertical, w, h);
 }
 
 function canvasFiltersWork() {
@@ -105,21 +153,21 @@ function boxBlur(source, destination, width, height, radius, horizontal) {
 }
 
 function posterPainter() {
-  if (canvasFiltersWork()) return (context, image, fit, blur) => {
+  if (canvasFiltersWork()) return (context, image, fit, blur, [x, y] = centerFocus) => {
     context.filter = "blur(" + blur + "px)";
-    drawImage(context, image, fit);
+    drawImage(context, image, fit, x, 0, y);
   };
 
   const scratch = document.createElement("canvas");
   const raster = scratch.getContext("2d", { willReadFrequently: true });
   let first = new Float32Array(0);
   let second = new Float32Array(0);
-  return (context, image, fit, blur) => {
+  return (context, image, fit, blur, [x, y] = centerFocus) => {
     const { width, height } = context.canvas;
     const padding = blur * 3;
     scratch.width = width + 2 * padding;
     scratch.height = height + 2 * padding;
-    drawImage(raster, image, fit, .5, padding);
+    drawImage(raster, image, fit, x, padding, y);
     const pixels = raster.getImageData(0, 0, scratch.width, scratch.height);
     const { data } = pixels;
     if (first.length < data.length) {
@@ -152,32 +200,31 @@ function posterPainter() {
   };
 }
 
-function paintBackdrop(slot, width, height, paintPoster) {
+function paintBackdrop(slot, width, height, compact, paintPoster, mobile) {
   const { canvas, lyric, asset } = slot;
   const { art, image, soft } = asset;
-  const scale = Math.min(1 / 3, 480 / Math.max(width, height));
-  canvas.width = lyric.width = Math.max(1, Math.round(width * scale));
-  canvas.height = lyric.height = Math.max(1, Math.round(height * scale));
+  canvas.width = lyric.width = width;
+  canvas.height = lyric.height = height;
   const context = canvas.getContext("2d");
   canvas.style.removeProperty("filter");
   lyric.style.removeProperty("filter");
   context.fillStyle = art.color;
   context.fillRect(0, 0, canvas.width, canvas.height);
-  const compact = width < 670;
   if (art.poster) {
-    // Use a small, pre-rendered blur. The full-resolution poster always fits inside the viewport.
+    const alignment = mobile ? coverPosition(image, width, height, art.focus) : centerFocus;
+    const fit = mobile ? Math.max : Math.min;
     try {
       context.globalAlpha = .68;
-      paintPoster(context, image, Math.max, 9);
+      paintPoster(context, image, Math.max, 9, alignment);
       context.globalAlpha = 1;
-      paintPoster(context, image, Math.min, 5);
+      paintPoster(context, image, fit, 5, alignment);
     } catch (error) {
       if (error.name !== "SecurityError") throw error;
       // Private libraries can contain read-protected artwork from another origin.
       context.globalAlpha = .68;
-      drawImage(context, image, Math.max);
+      drawImage(context, image, Math.max, alignment[0], 0, alignment[1]);
       context.globalAlpha = 1;
-      drawImage(context, image, Math.min);
+      drawImage(context, image, fit, alignment[0], 0, alignment[1]);
       canvas.style.filter = lyric.style.filter = "blur(18px)";
     }
   } else if (image) drawImage(context, soft ?? image, Math.max, compact ? .63 : .64);
@@ -201,6 +248,7 @@ export function createArtView(root) {
   const templates = [".scene-soft", ".scene-lyric"].map(selector => root.querySelector(selector).cloneNode(false));
   for (const node of root.querySelectorAll(".scene-soft, .scene-lyric")) node.remove();
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const mobile = matchMedia("(hover: none) and (pointer: coarse)");
   const assets = new Map();
   let front = 0;
   let request;
@@ -280,11 +328,24 @@ export function createArtView(root) {
     const backdrop = asset.backdrop ??= {
       canvas: templates[0].cloneNode(false), lyric: templates[1].cloneNode(false),
     };
-    if (backdrop.width !== width || backdrop.height !== height) {
-      paintBackdrop({ ...backdrop, asset }, width, height, paintPoster);
-      backdrop.width = width;
-      backdrop.height = height;
+    const compact = width < 670;
+    const cover = mobile.matches && asset.art.poster;
+    const scale = Math.min(1 / 3, 480 / Math.max(width, height));
+    const columns = Math.max(1, Math.round(width * scale));
+    const rows = Math.max(1, Math.round(height * scale));
+    const raster = columns + ":" + rows + ":" + compact + ":" + cover;
+    if (backdrop.raster !== raster) {
+      paintBackdrop({ ...backdrop, asset }, columns, rows, compact, paintPoster, cover);
+      backdrop.raster = raster;
     }
+    if (cover && (backdrop.viewWidth !== width || backdrop.viewHeight !== height || !backdrop.cover)) {
+      const [x, y] = coverPosition(asset.image, width, height, asset.art.focus);
+      asset.image.style.setProperty("--poster-x", x * 100 + "%");
+      asset.image.style.setProperty("--poster-y", y * 100 + "%");
+    }
+    backdrop.viewWidth = width;
+    backdrop.viewHeight = height;
+    backdrop.cover = cover;
     return backdrop;
   }
 
@@ -416,13 +477,24 @@ export function createArtView(root) {
     readSize();
     for (const slot of slots) if (slot.asset) backdropFor(slot.asset, width, height);
   }
-  window.addEventListener("resize", () => {
+  function resize() {
     width = undefined;
-    cancelAnimationFrame(resizeFrame);
-    if (!document.hidden) resizeFrame = requestAnimationFrame(repaint);
-  });
+    if (!document.hidden && !resizeFrame) {
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = 0;
+        repaint();
+      });
+    }
+  }
+  window.addEventListener("resize", resize);
+  if (typeof ResizeObserver !== "undefined") {
+    const sizeObserver = new ResizeObserver(() => { if (mobile.matches) resize(); });
+    sizeObserver.observe(root);
+  }
+  mobile.addEventListener("change", resize);
   document.addEventListener("visibilitychange", () => {
     cancelAnimationFrame(resizeFrame);
+    resizeFrame = 0;
     if (document.hidden) return;
     repaint();
     if (request) prepareArtwork();
