@@ -45,14 +45,16 @@ const posterFocus = {
 const centerFocus = [.5, .5];
 
 function coverPosition(image, width, height, [x, y]) {
-  const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
+  const imageWidth = image.naturalWidth ?? image.width;
+  const imageHeight = image.naturalHeight ?? image.height;
+  const scale = Math.max(width / imageWidth, height / imageHeight);
   function align(point, size, frame) {
     const overflow = size - frame;
     return overflow > 0 ? Math.max(0, Math.min(1, (point * size - frame / 2) / overflow)) : .5;
   }
   // In wide crops keep the original title area along the top of the poster.
   const vertical = width > height ? Math.min(y, .44) : y;
-  return [align(x, scale * image.naturalWidth, width), align(vertical, scale * image.naturalHeight, height)];
+  return [align(x, scale * imageWidth, width), align(vertical, scale * imageHeight, height)];
 }
 
 export function stationGenre(station) {
@@ -115,14 +117,20 @@ function stationScene(station) {
 function drawImage(context, image, fit, anchor = .5, padding = 0, vertical = .5) {
   const width = context.canvas.width - 2 * padding;
   const height = context.canvas.height - 2 * padding;
-  const scale = fit(width / image.naturalWidth, height / image.naturalHeight);
-  const w = image.naturalWidth * scale;
-  const h = image.naturalHeight * scale;
+  const imageWidth = image.naturalWidth ?? image.width;
+  const imageHeight = image.naturalHeight ?? image.height;
+  const scale = fit(width / imageWidth, height / imageHeight);
+  const w = imageWidth * scale;
+  const h = imageHeight * scale;
   context.drawImage(image, padding + (width - w) * anchor, padding + (height - h) * vertical, w, h);
 }
 
+function rasterCanvas() {
+  return typeof document === "undefined" ? new OffscreenCanvas(1, 1) : document.createElement("canvas");
+}
+
 function canvasFiltersWork() {
-  const canvas = document.createElement("canvas");
+  const canvas = rasterCanvas();
   canvas.width = canvas.height = 9;
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context || !("filter" in context)) return false;
@@ -152,13 +160,13 @@ function boxBlur(source, destination, width, height, radius, horizontal) {
   }
 }
 
-function posterPainter() {
-  if (canvasFiltersWork()) return (context, image, fit, blur, [x, y] = centerFocus) => {
+function posterPainter(native) {
+  if (native) return (context, image, fit, blur, [x, y] = centerFocus) => {
     context.filter = "blur(" + blur + "px)";
     drawImage(context, image, fit, x, 0, y);
   };
 
-  const scratch = document.createElement("canvas");
+  const scratch = rasterCanvas();
   const raster = scratch.getContext("2d", { willReadFrequently: true });
   let first = new Float32Array(0);
   let second = new Float32Array(0);
@@ -206,8 +214,8 @@ function paintBackdrop(slot, width, height, compact, paintPoster, mobile) {
   canvas.width = lyric.width = width;
   canvas.height = lyric.height = height;
   const context = canvas.getContext("2d");
-  canvas.style.removeProperty("filter");
-  lyric.style.removeProperty("filter");
+  canvas.style?.removeProperty("filter");
+  lyric.style?.removeProperty("filter");
   context.fillStyle = art.color;
   context.fillRect(0, 0, canvas.width, canvas.height);
   if (art.poster) {
@@ -219,7 +227,7 @@ function paintBackdrop(slot, width, height, compact, paintPoster, mobile) {
       context.globalAlpha = 1;
       paintPoster(context, image, fit, 5, alignment);
     } catch (error) {
-      if (error.name !== "SecurityError") throw error;
+      if (error.name !== "SecurityError" || !canvas.style) throw error;
       // Private libraries can contain read-protected artwork from another origin.
       context.globalAlpha = .68;
       drawImage(context, image, Math.max, alignment[0], 0, alignment[1]);
@@ -242,8 +250,41 @@ function paintBackdrop(slot, width, height, compact, paintPoster, mobile) {
   shade.fillRect(-3, -5, 6, 10);
 }
 
+// The mobile renderer uses the same blur algorithm in its dedicated worker.
+if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope) {
+  let painter;
+  let nativeCanvas;
+  let decoded;
+  self.addEventListener("message", async ({ data: { url, art, grid, native } }) => {
+    try {
+      nativeCanvas ??= canvasFiltersWork();
+      if (native && !nativeCanvas) throw new Error("Native canvas filter unavailable");
+      painter ??= posterPainter(native);
+      // Read compressed bytes from the HTTP cache rather than synchronously
+      // snapshotting an HTMLImageElement on the input thread.
+      if (decoded?.url !== url) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error("Poster fetch failed");
+        const image = await createImageBitmap(await response.blob());
+        decoded?.image.close();
+        decoded = { url, image };
+      }
+      const canvas = rasterCanvas();
+      const lyric = rasterCanvas();
+      paintBackdrop({ canvas, lyric, asset: { art, image: decoded.image } },
+        grid.columns, grid.rows, grid.compact, painter, true);
+      const soft = canvas.transferToImageBitmap();
+      const shade = lyric.transferToImageBitmap();
+      self.postMessage({ soft, shade }, [soft, shade]);
+    } catch {
+      self.postMessage({ failed: true });
+    }
+  });
+}
+
 export function createArtView(root) {
-  const paintPoster = posterPainter();
+  const nativeFilter = canvasFiltersWork();
+  const paintPoster = posterPainter(nativeFilter);
   const slots = [...root.querySelectorAll(".scene")].map(node => ({ node }));
   const templates = [".scene-soft", ".scene-lyric"].map(selector => root.querySelector(selector).cloneNode(false));
   for (const node of root.querySelectorAll(".scene-soft, .scene-lyric")) node.remove();
@@ -259,6 +300,10 @@ export function createArtView(root) {
   let fade;
   let previousBackdrop;
   let width, height;
+  let rasterWorker;
+  let rasterWork;
+  let useWorker = typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" &&
+    typeof createImageBitmap === "function";
 
   // A missing src can leave a detached image registered with Chromium's viewport
   // matcher. Let finished images be collected and cancel pending loads with a valid image.
@@ -269,7 +314,9 @@ export function createArtView(root) {
       ...slots.map(slot => slot.asset?.art.key)]);
     for (const [file, asset] of assets) {
       if (retained.has(file)) {
-        if (asset !== previousBackdrop && !slots.some(slot => slot.asset === asset)) asset.backdrop = undefined;
+        if (asset !== previousBackdrop && asset !== request?.asset && !slots.some(slot => slot.asset === asset)) {
+          asset.backdrop = undefined;
+        }
         continue;
       }
       assets.delete(file);
@@ -324,6 +371,67 @@ export function createArtView(root) {
     slot.node.style.opacity = "0";
   }
 
+  function finishRaster(result = {}) {
+    const { soft, shade, failed } = result;
+    const job = rasterWork;
+    rasterWork = undefined;
+    if (job && assets.get(job.asset.art.key) === job.asset && job.asset.backdrop === job.backdrop &&
+        job.backdrop.target === job.grid.key) {
+      if (failed) job.asset.rasterFallback = true;
+      if (soft) {
+        const { backdrop, grid } = job;
+        for (const [canvas, bitmap] of [[backdrop.canvas, soft], [backdrop.lyric, shade]]) {
+          canvas.width = grid.columns;
+          canvas.height = grid.rows;
+          canvas.getContext("2d").drawImage(bitmap, 0, 0);
+        }
+        backdrop.raster = grid.key;
+      }
+    }
+    soft?.close();
+    shade?.close();
+    if (!document.hidden) {
+      if (request) reconcile();
+      if (width !== undefined) {
+        for (const slot of slots) if (slot.asset) backdropFor(slot.asset, width, height);
+      }
+    }
+  }
+
+  function queueRaster(asset, backdrop, grid) {
+    if (rasterWork) return;
+    try {
+      if (!rasterWorker) {
+        const worker = rasterWorker = new Worker(import.meta.url, { type: "module" });
+        worker.onmessage = ({ data }) => {
+          if (rasterWorker === worker) finishRaster(data);
+          else {
+            data.soft?.close();
+            data.shade?.close();
+          }
+        };
+        worker.onerror = () => {
+          if (rasterWorker !== worker) return;
+          useWorker = false;
+          worker.terminate();
+          rasterWorker = undefined;
+          finishRaster({ failed: true });
+        };
+      }
+    } catch {
+      useWorker = false;
+      return;
+    }
+    rasterWork = { asset, backdrop, grid };
+    const url = new URL(asset.art.file, document.baseURI).href;
+    try {
+      rasterWorker.postMessage({ url, art: asset.art, grid, native: nativeFilter });
+    } catch {
+      asset.rasterFallback = true;
+      rasterWork = undefined;
+    }
+  }
+
   function backdropFor(asset, width, height) {
     const backdrop = asset.backdrop ??= {
       canvas: templates[0].cloneNode(false), lyric: templates[1].cloneNode(false),
@@ -333,10 +441,16 @@ export function createArtView(root) {
     const scale = Math.min(1 / 3, 480 / Math.max(width, height));
     const columns = Math.max(1, Math.round(width * scale));
     const rows = Math.max(1, Math.round(height * scale));
-    const raster = columns + ":" + rows + ":" + compact + ":" + cover;
-    if (backdrop.raster !== raster) {
-      paintBackdrop({ ...backdrop, asset }, columns, rows, compact, paintPoster, cover);
-      backdrop.raster = raster;
+    const key = columns + ":" + rows + ":" + compact + ":" + cover;
+    backdrop.target = key;
+    if (backdrop.raster !== key) {
+      if (cover && firstPainted && !asset.rasterFallback && useWorker) {
+        queueRaster(asset, backdrop, { key, columns, rows, compact });
+      }
+      if (!cover || !firstPainted || asset.rasterFallback || !useWorker) {
+        paintBackdrop({ ...backdrop, asset }, columns, rows, compact, paintPoster, cover);
+        backdrop.raster = key;
+      }
     }
     if (cover && (backdrop.viewWidth !== width || backdrop.viewHeight !== height || !backdrop.cover)) {
       const [x, y] = coverPosition(asset.image, width, height, asset.art.focus);
@@ -349,16 +463,14 @@ export function createArtView(root) {
     return backdrop;
   }
 
-  function paint(slot, asset, above) {
+  function paint(slot, asset, backdrop, above) {
     slot.asset = asset;
     slot.node.classList.toggle("is-poster", !!asset.art.poster);
     slot.node.style.zIndex = above ? "1" : "0";
     slot.node.style.opacity = above ? "0" : "1";
-    if (width === undefined) readSize();
-    const { canvas, lyric } = backdropFor(asset, width, height);
-    slot.node.append(canvas);
+    slot.node.append(backdrop.canvas);
     if (asset.image) slot.node.append(asset.image);
-    slot.node.append(lyric);
+    slot.node.append(backdrop.lyric);
   }
 
   function fadeOverlay(target) {
@@ -403,8 +515,11 @@ export function createArtView(root) {
       return;
     }
     if (current.asset?.art.key === request.art.key || !request.asset?.decoded) return;
+    if (width === undefined) readSize();
+    const backdrop = backdropFor(request.asset, width, height);
+    if (backdrop.raster !== backdrop.target) return;
     if (!current.asset) {
-      paint(current, request.asset, false);
+      paint(current, request.asset, backdrop, false);
       setBlur();
       // Leave the connection to the first poster until the browser can show it.
       requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -414,7 +529,7 @@ export function createArtView(root) {
       return;
     }
     // A fully opaque outgoing layer stays underneath the incoming image for the entire fade.
-    paint(overlay, request.asset, true);
+    paint(overlay, request.asset, backdrop, true);
     fadeOverlay(1);
   }
 
@@ -492,12 +607,25 @@ export function createArtView(root) {
     sizeObserver.observe(root);
   }
   mobile.addEventListener("change", resize);
-  document.addEventListener("visibilitychange", () => {
-    cancelAnimationFrame(resizeFrame);
-    resizeFrame = 0;
+  function releaseRasterWorker() {
+    rasterWorker?.terminate();
+    rasterWorker = undefined;
+    rasterWork = undefined;
+  }
+  function resumeArtwork() {
     if (document.hidden) return;
     repaint();
     if (request) prepareArtwork();
+  }
+  window.addEventListener("pagehide", releaseRasterWorker);
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) resumeArtwork();
+  });
+  document.addEventListener("visibilitychange", () => {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = 0;
+    if (document.hidden) releaseRasterWorker();
+    else resumeArtwork();
   });
   return { select };
 }

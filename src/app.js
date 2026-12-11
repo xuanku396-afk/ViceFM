@@ -158,9 +158,8 @@ function loadTimeline(station) {
 function refreshTimelines(extra = []) {
   const playback = radio.snapshot();
   const listening = wantsPlayback || playback.playing;
-  const focused = stations.find(station => station.id === focusedStation);
   const desired = new Set([listening ? active : null, listening ? onAirStation(playback) : null,
-    focused, viewingTracks() ? detailStation : null, ...extra]);
+    viewingTracks() ? detailStation : null, ...extra]);
   for (const [station, job] of pendingTimelines) {
     if (desired.has(station)) continue;
     pendingTimelines.delete(station);
@@ -408,7 +407,7 @@ function scheduleWarm() {
     const permitted = warm.filter(station => station.blob || station.url?.startsWith(location.origin + "/") ||
       (!limited && navigator.onLine && (privateEdition || playback.playing || station === focused)));
     const preload = privateEdition ? permitted : permitted.slice(0, 2);
-    refreshTimelines(preload);
+    refreshTimelines(focused ? [focused, ...preload] : preload);
     radio.warm(preload);
   }, delay);
 }

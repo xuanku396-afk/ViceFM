@@ -62,12 +62,18 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
 
   function measureMobileDeck() {
     const style = getComputedStyle(deck);
-    mobileInsets = {
+    const insets = {
       left: parseFloat(style.paddingLeft) || 0, right: parseFloat(style.paddingRight) || 0,
       top: parseFloat(style.paddingTop) || 0, bottom: parseFloat(style.paddingBottom) || 0,
     };
-    width = deck.clientWidth || innerWidth;
-    height = deck.clientHeight || innerHeight;
+    const nextWidth = deck.clientWidth || innerWidth;
+    const nextHeight = deck.clientHeight || innerHeight;
+    const changed = !mobileInsets || width !== nextWidth || height !== nextHeight ||
+      Object.keys(insets).some(side => insets[side] !== mobileInsets[side]);
+    mobileInsets = insets;
+    width = nextWidth;
+    height = nextHeight;
+    return changed;
   }
 
   function paintMobile(position, duration) {
@@ -357,13 +363,13 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
   }
 
   motion.addEventListener("change", () => paint(focus, 0));
-  function resize() {
+  function resize(force = false) {
     if (resizeFrame || document.hidden) return;
     resizeFrame = requestAnimationFrame(() => {
       resizeFrame = 0;
       if (mobile.matches) {
+        if (!measureMobileDeck() && force !== true) return;
         finishTouch(false);
-        measureMobileDeck();
       } else {
         width = innerWidth;
         height = innerHeight;
@@ -378,16 +384,18 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
   }
   window.addEventListener("resize", resize);
   window.visualViewport?.addEventListener("resize", () => { if (mobile.matches) resize(); });
-  mobile.addEventListener("change", resize);
+  mobile.addEventListener("change", () => resize(true));
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = 0;
       cancelAnimationFrame(touchFrame);
       touchFrame = 0;
       finishTouch(false);
     } else {
       updateButtons();
       notifyPreview();
-      resize();
+      resize(true);
     }
   });
 
