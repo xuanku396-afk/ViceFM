@@ -68,12 +68,6 @@
       <span class="wordmark"><span class="wordmark-v">V</span>ice<span class="wordmark-fm">FM</span></span>
     </button>
   </header>
-  <button class="fullscreen-toggle" id="fullscreen-toggle" type="button" aria-label="全屏">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path class="fullscreen-enter" d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>
-      <path class="fullscreen-exit" d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5"/>
-    </svg>
-  </button>
   <nav class="station-deck" id="stations" aria-label="电台调频" aria-keyshortcuts="Q"></nav>
   <main class="listening" aria-label="电台画面">
     <div class="caption-panel" id="captions" hidden>
@@ -93,9 +87,17 @@
       </span>
     </button>
     <span class="signal-status" id="status" role="status"><span>待调频</span></span>
-    <span class="meter" id="meter" aria-hidden="true">
-      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-    </span>
+    <div class="radio-status-controls">
+      <span class="meter" id="meter" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </span>
+      <button class="fullscreen-toggle" id="fullscreen-toggle" type="button" aria-label="全屏">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path class="fullscreen-enter" d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>
+          <path class="fullscreen-exit" d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5"/>
+        </svg>
+      </button>
+    </div>
   </footer>
   <dialog id="settings" aria-labelledby="settings-title">
     <div id="settings-home">

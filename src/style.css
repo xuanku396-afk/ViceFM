@@ -337,6 +337,28 @@ body.is-tuning .station-copy { opacity: var(--label-opacity, 0); }
   transform: scaleY(var(--meter-rest));
   transform-origin: center;
 }
+.radio-status-controls { display: flex; align-items: center; gap: 8px; }
+.fullscreen-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-inline-end: clamp(0px, calc(env(safe-area-inset-right) + 8px - var(--gutter)), 8px);
+  padding: 0;
+  color: #ffe9df;
+  background: transparent;
+}
+.fullscreen-toggle svg { width: 23px; height: 23px; pointer-events: none; }
+.fullscreen-toggle:is(:active, .touch-pressed:not(:disabled)) {
+  color: #fff9f5;
+  background: transparent;
+}
+.fullscreen-toggle[data-fullscreen="true"] .fullscreen-enter,
+.fullscreen-toggle:not([data-fullscreen="true"]) .fullscreen-exit { display: none; }
+@media (hover: hover) {
+  .fullscreen-toggle:hover { color: #fff9f5; }
+}
 .is-tuning .masthead, .is-tuning .radio-status { pointer-events: none; }
 
 .quiet, .icon, select, summary, input::file-selector-button {
@@ -655,33 +677,6 @@ button:disabled, input:disabled { opacity: .58; cursor: default; }
 }
 
 
-.fullscreen-toggle {
-  position: absolute;
-  z-index: 5;
-  top: max(31px, env(safe-area-inset-top));
-  right: max(var(--gutter), env(safe-area-inset-right));
-  display: inline-grid;
-  place-items: center;
-  width: 44px;
-  height: 53px;
-  padding: 0;
-  color: var(--ink);
-  background: transparent;
-  border: 0;
-  border-radius: 9px;
-  opacity: calc(1 - var(--tune));
-  transition: background-color .14s ease, opacity var(--unfold) var(--spring);
-}
-.fullscreen-toggle svg { width: 23px; height: 23px; pointer-events: none; }
-.fullscreen-toggle:active, .fullscreen-toggle.touch-pressed { background: #160e2577; }
-.fullscreen-toggle:focus-visible { outline: 2px solid #e4c4e7; outline-offset: 2px; }
-.fullscreen-toggle[data-fullscreen="true"] .fullscreen-enter,
-.fullscreen-toggle:not([data-fullscreen="true"]) .fullscreen-exit { display: none; }
-.is-tuning .fullscreen-toggle { pointer-events: none; }
-@media (hover: hover) { .fullscreen-toggle:hover { background: #160e2566; } }
-@media (max-width: 669px), (hover: none) and (pointer: coarse) {
-  .fullscreen-toggle { top: max(9px, env(safe-area-inset-top)); height: 45px; }
-}
 #settings:has(.download-panel:not([hidden])) { width: min(620px, calc(100% - 32px)); }
 .download-panel { touch-action: pan-y; }
 .download-controls, .download-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
