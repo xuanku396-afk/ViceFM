@@ -1,6 +1,8 @@
 const CACHE_PREFIX = "vicefm:" + new URL(self.registration.scope).pathname + ":";
 const SHELL_CACHE = CACHE_PREFIX + "shell:" + "__VICEFM_VERSION__";
 const ASSET_CACHE = CACHE_PREFIX + "assets:" + "__VICEFM_VERSION__";
+const OFFLINE_CACHE = CACHE_PREFIX + "offline";
+const publicEdition = __VICEFM_PUBLIC__;
 const shell = __VICEFM_SHELL__;
 const shellURLs = new Set(shell.map(path => new URL(path, self.registration.scope).href));
 const index = new URL("./index.html", self.registration.scope).href;
@@ -16,7 +18,7 @@ self.addEventListener("install", event => {
 
 self.addEventListener("activate", event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys
-    .filter(key => key.startsWith(CACHE_PREFIX) && key !== SHELL_CACHE && key !== ASSET_CACHE)
+    .filter(key => key.startsWith(CACHE_PREFIX) && key !== SHELL_CACHE && key !== ASSET_CACHE && key !== OFFLINE_CACHE)
     .map(key => caches.delete(key)))).then(() => self.clients.claim()));
 });
 
@@ -57,15 +59,22 @@ async function smallAsset(request, event) {
 self.addEventListener("fetch", event => {
   const { request } = event;
   const url = new URL(request.url);
-  if (request.method !== "GET" || !url.href.startsWith(self.registration.scope) ||
+  if (request.method !== "GET" ||
       request.destination === "audio" || request.headers.has("Range") ||
       /\.(?:m4a|aac|ogg|opus|mp3|wav|flac|webm)$/i.test(url.pathname)) return;
-  if (request.mode === "navigate") {
+  const inScope = url.href.startsWith(self.registration.scope);
+  if (inScope && request.mode === "navigate") {
     // The activated worker serves the new shell on the next navigation.
-    event.respondWith(caches.open(SHELL_CACHE).then(async cache => await cache.match(index) ?? fetch(request)));
-  } else if (shellURLs.has(url.href)) {
-    event.respondWith(caches.open(SHELL_CACHE).then(async cache => await cache.match(request) ?? fetch(request)));
-  } else if (/\.(?:json|lrc|vtt|srt|png|webp|avif)$/i.test(url.pathname) &&
+    event.respondWith(caches.match(index, { cacheName: SHELL_CACHE }).then(response => response ?? fetch(request)));
+  } else if (inScope && shellURLs.has(url.href)) {
+    event.respondWith(caches.match(request, { cacheName: SHELL_CACHE }).then(response => response ?? fetch(new Request(request, { cache: "reload" }))));
+  } else if (publicEdition && request.mode !== "navigate" &&
+      /\.(?:json|lrc|vtt|srt|png|webp|avif|jpe?g)$/i.test(url.pathname)) {
+    event.respondWith(caches.match(request, { cacheName: OFFLINE_CACHE }).then(
+      response => response ?? (inScope && /\/(?:artwork|resources\/radio)\//.test(url.pathname)
+        ? smallAsset(request, event) : fetch(request)),
+    ));
+  } else if (inScope && /\.(?:json|lrc|vtt|srt|png|webp|avif)$/i.test(url.pathname) &&
       /\/(?:artwork|resources\/radio)\//.test(url.pathname)) {
     event.respondWith(smallAsset(request, event));
   }

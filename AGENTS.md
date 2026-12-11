@@ -6,6 +6,6 @@ The same files under src/ build the public and private editions. Keep private re
 
 Use the tests and packaging commands in README.md. Public deployment requires a manual workflow run. The public build accepts only its audited assets.
 
-Use the shared station IDs, names, categories and order in `src/channel-catalog.mjs`. The private profile supplements these fields with reference data. In public builds, require a complete maintainer-configured HTTPS Media Manifest and keep the listener free of resource management controls. The loopback-only preview may use existing private assets to verify browser playback. Keep its manifest, screenshots, and recordings outside the release. [Hosting and resource decisions](docs/HOSTING.md)
+Use the shared station IDs, names, categories and order in `src/channel-catalog.mjs`. The private profile supplements these fields with reference data. In public builds, require a complete maintainer-configured HTTPS Media Manifest and keep user-managed offline downloads in the existing settings menu. Keep media import and source configuration private. The loopback-only preview may use existing private assets to verify browser playback. Keep its manifest, screenshots, and recordings outside the release. [Hosting and resource decisions](docs/HOSTING.md)
 
 When interacting with Cloudflare, use the cf CLI unless the project has a Wrangler configuration file.

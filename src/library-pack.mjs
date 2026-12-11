@@ -70,14 +70,14 @@ function retryAfter(response) {
   return Math.max(0, Date.parse(header) - Date.now()) || 0;
 }
 
-async function remoteResponse(url, { signal, headers } = {}) {
+async function remoteResponse(url, { signal, headers, cache } = {}) {
   const deadline = combineSignal(signal);
   const maxRetries = 2;
   for (let attempt = 0;; attempt += 1) {
     let response;
     let failure;
     try {
-      response = await fetch(url, { signal: deadline, headers, credentials: "omit", redirect: "error" });
+      response = await fetch(url, { signal: deadline, headers, cache, credentials: "omit", redirect: "error" });
     } catch (error) {
       if (deadline.aborted || error.name !== "TypeError" || globalThis.navigator?.onLine === false) throw error;
       failure = error;
@@ -99,7 +99,7 @@ async function readBytes(asset, signal) {
     if (asset.file.size > maxText) throw new Error("清单或字幕超过 12 MB。");
     return new Uint8Array(await asset.file.arrayBuffer());
   }
-  const response = await remoteResponse(asset.url, { signal });
+  const response = await remoteResponse(asset.url, { signal, cache: asset.cache });
   if (!response.body) throw new Error("服务器未返回数据。");
   const reader = response.body.getReader();
   const length = Number(response.headers.get("Content-Length"));
@@ -146,7 +146,7 @@ async function text(asset, signal) {
 
 function httpSource(manifestURL) {
   return {
-    entry: { url: manifestURL },
+    entry: { url: manifestURL, cache: "reload" },
     resolve: async value => ({ url: mediaURL(value, manifestURL) }),
   };
 }

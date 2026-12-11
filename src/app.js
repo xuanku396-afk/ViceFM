@@ -6,6 +6,9 @@ import { clockKey, stationPosition as broadcastPosition } from "./broadcast-cloc
 import { openDirectoryPack, openFolderPack, openHostedPack, openManifestFile, readTimeline,
   verifyRange, mergeSources } from "./library-pack.mjs";
 import { createRadio } from "./radio-engine.mjs";
+import { createOfflineLibrary, supportsOffline } from "./offline-library.mjs";
+import { installDownloads } from "./download-panel.mjs";
+import { installFullscreen } from "./fullscreen.mjs";
 import { cacheRecording, cachedRecording, removeRecording } from "./recording-store.mjs";
 import { alignLanguages, cueAt, indexCues, parseCaptions, recordingSegments } from "./timeline.mjs";
 
@@ -22,6 +25,8 @@ const catalog = gtaStations.map(reference => prepare({
   referenceSegments: reference.tracks && recordingSegments(reference.tracks, reference.duration, reference.kind),
 }));
 const packaged = new Map();
+const webDownloads = !privateEdition && !globalThis.Capacitor?.isNativePlatform?.();
+const offline = webDownloads && createOfflineLibrary();
 const hostedPackURL = defaultManifest && new URL(defaultManifest, location.href).href;
 const pendingTimelines = new Map();
 const checkedTimelines = new WeakSet();
@@ -274,7 +279,8 @@ function choose(id, play, restore = false) {
   const station = stations.find(item => item.id === id);
   if (!station) return;
   const now = Date.now();
-  if (play && !playable(station)) {
+  const unavailableOffline = webDownloads && !navigator.onLine && !station.blob;
+  if (play && (!playable(station) || unavailableOffline)) {
     if (!wantsPlayback) {
       active = station;
       settings.activeId = station.id;
@@ -282,7 +288,8 @@ function choose(id, play, restore = false) {
       clearCaption();
       saveSettings();
     } else deck.sync(active.id);
-    showFailure(privateEdition ? station.name + " 缺少录音" : station.name + " 暂时无法收听");
+    showFailure(unavailableOffline ? station.name + " 尚未下载，联网后可收听" :
+      privateEdition ? station.name + " 缺少录音" : station.name + " 暂时无法收听");
     render();
     return;
   }
@@ -631,6 +638,11 @@ const settingsDialog = $("settings");
 const settingsHome = $("settings-home");
 const settingsMenu = $("settings-menu");
 const settingsTracks = $("gta-details");
+if (offline) installDownloads({
+  menu: settingsMenu, dialog: settingsDialog, library: offline, stations: () => [...packaged.values()],
+  changed: () => syncDownloads(true),
+});
+installFullscreen($("fullscreen-toggle"), message => { showFailure(message); render(); });
 let finishSettingsSwitch;
 const settingsLabels = {
   language: { both: "双语", zh: "中文优先", en: "原文", off: "关闭" },
@@ -1532,6 +1544,48 @@ if (hostedPackURL) {
   }
 }
 
+function syncDownloads(manual = false) {
+  if (!offline) return;
+  let redrawDeck = false;
+  let removingActiveAudio = false;
+  for (const [id, base] of packaged) {
+    const { saved, file, valid, current, complete } = offline.entry(base);
+    const key = valid ? saved.cachedKey : undefined;
+    const prior = stations.find(station => station.id === id);
+    // Keep the last complete set for this exact recording until an attachment update succeeds.
+    const savedAssets = complete && !current;
+    if (prior?.offlineKey === key && Boolean(prior?.savedAssets) === savedAssets) continue;
+    const fallback = savedAssets ? { logo: saved.logo, poster: saved.poster, backdrop: saved.backdrop,
+      sidecars: saved.sidecars } : {};
+    const updated = key ? prepare(useCached({ ...base, ...fallback, offlineKey: key, savedAssets,
+      cachedVariant: saved.cachedVariant }, file)) : base;
+    insert(updated);
+    redrawDeck ||= prior?.logo !== updated.logo;
+    if (active?.id === id) {
+      removingActiveAudio = Boolean(manual && active.offlineKey && !key && wantsPlayback);
+      active = updated;
+      presentation = undefined;
+    }
+  }
+  if (!active) return;
+  if (redrawDeck) renderStations(active.id);
+  if (removingActiveAudio) {
+    if (navigator.onLine) choose(active.id, true, true);
+    else pause();
+  } else {
+    updateArtwork();
+    refreshTimelines();
+    render();
+  }
+}
+
+if (offline && supportsOffline()) {
+  try {
+    await offline.restore();
+    syncDownloads();
+  } catch { /* Streaming works without local storage. */ }
+}
+
 async function restorePrivateLibrary() {
   db = await storage.open();
   const custom = await libraryRequest("readonly", store => store.getAll());
@@ -1576,8 +1630,10 @@ const shuffled = available.length ? available[Math.floor(Math.random() * availab
 const first = (initial || shuffled)?.id ?? (reference ? gtaStationId(reference) : direct?.id) ??
   (playable(saved) ? saved.id : stations.find(playable)?.id ?? saved?.id ?? stations[0]?.id);
 if (!serviceUnavailable) {
-  renderStations(first);
-  choose(first, false, true);
+  const offlineFirst = webDownloads && !navigator.onLine &&
+    !stations.find(station => station.id === first)?.blob ? stations.find(station => station.blob)?.id : undefined;
+  renderStations(offlineFirst ?? first);
+  choose(offlineFirst ?? first, false, true);
 }
 
 if (location.protocol !== "file:" && "serviceWorker" in navigator) {

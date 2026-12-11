@@ -12,6 +12,16 @@ When a browser offers app installation, use its **Install app** or **Add to Home
 
 [Listen to ViceFM](https://vicefm.dpdns.org/)
 
+### Offline and fullscreen / 离线与全屏
+
+Open **ViceFM → 离线资源** to download individual stations or the complete lineup. A complete download includes the recording, its bilingual captions, track list and artwork. The app shell is saved separately, so a later visit can open offline. The top-right fullscreen control follows the browser's capabilities and preserves the active station and listening position.
+
+点击左上角 **ViceFM → 离线资源**，可单台或批量下载。已下载的录音优先从本机读取，其他频道继续联网播放。右上角按钮切换全屏。全屏可用性及系统导航栏是否隐藏由浏览器和车机系统决定。
+
+Offline downloads need HTTPS, Service Worker, Cache Storage and an origin-private file system. ViceFM streams audio to disk and requests persistent storage where supported. A browser can still clear site data. Valid downloads survive site updates. If the recording is unchanged, **更新** refreshes the attachments while reusing the recording. **清空资源** removes station downloads and keeps the offline app shell.
+
+离线功能需要 HTTPS 及浏览器存储支持。浏览器仍可清理站点数据。站点更新会保留与清单匹配的本地录音，字幕或美术更新可在菜单里单独补齐。「清空资源」移除下载的频道资源，保留网页外壳。
+
 ## How it works
 
 The player uses browser-native ES modules, CSS and Web Audio. GitHub Pages serves the app and its versioned Media Manifest. R2 serves the recordings, artwork, logos, and matching track and caption timelines over HTTPS. The browser requests audio byte ranges, preloads up to two nearby sources, and keeps the previous station playing while a new one buffers. The service worker versions the app shell and manifest together.

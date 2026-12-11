@@ -654,3 +654,43 @@ button:disabled, input:disabled { opacity: .58; cursor: default; }
   .station-fallback { transition-delay: 0ms; }
 }
 
+
+.fullscreen-toggle {
+  position: absolute;
+  z-index: 5;
+  top: max(31px, env(safe-area-inset-top));
+  right: max(var(--gutter), env(safe-area-inset-right));
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 53px;
+  padding: 0;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  opacity: calc(1 - var(--tune));
+  transition: background-color .14s ease, opacity var(--unfold) var(--spring);
+}
+.fullscreen-toggle svg { width: 23px; height: 23px; pointer-events: none; }
+.fullscreen-toggle:active, .fullscreen-toggle.touch-pressed { background: #160e2577; }
+.fullscreen-toggle:focus-visible { outline: 2px solid #e4c4e7; outline-offset: 2px; }
+.fullscreen-toggle[data-fullscreen="true"] .fullscreen-enter,
+.fullscreen-toggle:not([data-fullscreen="true"]) .fullscreen-exit { display: none; }
+.is-tuning .fullscreen-toggle { pointer-events: none; }
+@media (hover: hover) { .fullscreen-toggle:hover { background: #160e2566; } }
+@media (max-width: 669px), (hover: none) and (pointer: coarse) {
+  .fullscreen-toggle { top: max(9px, env(safe-area-inset-top)); height: 45px; }
+}
+#settings:has(.download-panel:not([hidden])) { width: min(620px, calc(100% - 32px)); }
+.download-panel { touch-action: pan-y; }
+.download-controls, .download-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.download-controls button, .download-row button { min-height: 44px; }
+.download-summary, .download-feedback, .download-detail small { font-size: .8rem; color: #dec6df; }
+.download-summary, .download-feedback { margin: .55rem 0; }
+.download-feedback:empty { display: none; }
+.download-list { list-style: none; padding: 0; margin: 0; }
+.download-row { padding: .4rem .15rem; flex-wrap: nowrap; }
+.download-detail { flex: 1; min-width: 0; }
+.download-detail small { display: block; }
+.download-detail progress { width: min(100%, 14rem); height: .45rem; accent-color: #edacd0; }

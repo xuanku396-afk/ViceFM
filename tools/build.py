@@ -16,8 +16,8 @@ ASSETS = ROOT / "assets"
 LIMIT = 30_000_000
 MODULES = (
     "app.js", "audio-diagnostics.mjs", "broadcast-clock.mjs", "channel-catalog.mjs", "digest.mjs", "library-pack.mjs",
-    "recording-store.mjs", "settings-store.mjs", "timeline.mjs", "radio-engine.mjs", "indexed-opus.mjs",
-    "opus-seek-index.mjs", "vice-view.mjs", "vice-deck.mjs",
+    "recording-store.mjs", "recording-writer.js", "settings-store.mjs", "timeline.mjs", "radio-engine.mjs", "indexed-opus.mjs",
+    "opus-seek-index.mjs", "vice-view.mjs", "vice-deck.mjs", "offline-library.mjs", "download-panel.mjs", "fullscreen.mjs",
 )
 COMMON = ("index.html", "style.css", "manifest.webmanifest", *MODULES)
 BACKDROPS = ("vice-night.webp", "vice-coast.webp", "twilight.webp",
@@ -123,7 +123,8 @@ def worker_source(directory, private):
             material.update(path.read_bytes())
     version = ("private-" if private else "public-") + material.hexdigest()[:16]
     return template.replace("__VICEFM_VERSION__", version).replace(
-        "__VICEFM_SHELL__", json.dumps(["./" + path for path in shell]))
+        "__VICEFM_SHELL__", json.dumps(["./" + path for path in shell])).replace(
+        "__VICEFM_PUBLIC__", json.dumps(not private))
 
 
 def service_worker(directory, private):
