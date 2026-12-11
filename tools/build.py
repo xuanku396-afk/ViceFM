@@ -55,8 +55,13 @@ def into(src, target, link):
         shutil.copyfile(src, target)
 
 
-def online_html():
+def online_html(manifest):
     document = (ROOT / "src/index.html").read_text(encoding="utf-8")
+    stations = [[f"gta-vi:{row['id']}", row["name"],
+                 row["artwork"].get("poster") or row["artwork"]["backdrop"]["file"]]
+                for row in manifest["stations"]]
+    artwork = json.dumps(stations, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    document = document.replace('id="startup-stations">[]', 'id="startup-stations">' + artwork)
     return re.sub(r"(?m)^[ \t]*<!-- private:start -->[\s\S]*?<!-- private:end -->\n", "", document)
 
 
@@ -64,7 +69,7 @@ def public_files(directory, registered, manifest):
     for name in COMMON + ("profile.mjs",):
         if name != "index.html":
             into(ROOT / "src" / name, directory / name, False)
-    (directory / "index.html").write_text(online_html(), encoding="utf-8")
+    (directory / "index.html").write_text(online_html(manifest), encoding="utf-8")
     (directory / MANIFEST_NAME).write_text(encode_manifest(manifest), encoding="utf-8")
     for name in sorted(registered):
         # Match the project-relative font URLs in the shared stylesheet.
@@ -185,12 +190,12 @@ def check_site(directory, preview=False):
         target = name.split("/", 1)[-1] if name.startswith("fonts/") else name
         if sha256((directory / target).read_bytes()).hexdigest() != metadata["sha256"]:
             raise ValueError(f"Output asset differs from the audited input: {target}")
-    for name in COMMON + ("profile.mjs",):
-        source = online_html().encode() if name == "index.html" else (ROOT / "src" / name).read_bytes()
-        if (directory / name).read_bytes() != source:
-            raise ValueError(f"Public source differs from the build input: {name}")
     manifest_file = directory / MANIFEST_NAME
     manifest = read_manifest(manifest_file, preview)
+    for name in COMMON + ("profile.mjs",):
+        source = online_html(manifest).encode() if name == "index.html" else (ROOT / "src" / name).read_bytes()
+        if (directory / name).read_bytes() != source:
+            raise ValueError(f"Public source differs from the build input: {name}")
     if manifest_file.read_text(encoding="utf-8") != encode_manifest(manifest):
         raise ValueError("The included Media Manifest differs from the normalized catalog")
     if (directory / "artwork/catalog.mjs").read_text() != "export const stationArtwork = {};\n":

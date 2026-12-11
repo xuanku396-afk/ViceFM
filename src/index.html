@@ -6,6 +6,45 @@
   <title>ViceFM</title>
   <meta name="theme-color" content="#180f25">
   <meta name="description" content="ViceFM · An independent radio player with a live dial, bilingual captions and offline listening.">
+  <script type="application/json" id="startup-stations">[]</script>
+  <script>
+    (() => {
+      const stations = JSON.parse(document.getElementById("startup-stations").textContent);
+      if (!stations.length) return;
+      const url = new URL(location.href);
+      const query = url.searchParams.get("station");
+      const key = value => (value ?? "").normalize("NFKC").toLowerCase().replace(/[^a-z0-9]/g, "");
+      let saved;
+      try {
+        const scope = new URL("./", url).pathname;
+        const settings = JSON.parse(localStorage.getItem("vicefm:" + scope + ":settings"));
+        if (typeof settings?.activeId === "string") saved = settings.activeId.replace(/^gta-radio:/, "gta-vi:");
+      } catch { /* Storage is optional. */ }
+
+      const target = query === "random"
+        ? stations[Math.floor(Math.random() * stations.length)]
+        : stations.find(([id, name]) => id === query || key(id.slice(7)) === key(query) || key(name) === key(query))
+          ?? stations.find(([id]) => id === saved) ?? stations[0];
+      const [id, , href] = target;
+      document.documentElement.dataset.initialStation = id;
+
+      const origin = new URL(href).origin;
+      if (origin !== url.origin) {
+        const connection = document.createElement("link");
+        connection.rel = "preconnect";
+        connection.crossOrigin = "anonymous";
+        connection.href = origin;
+        document.head.append(connection);
+      }
+      const poster = document.createElement("link");
+      poster.rel = "preload";
+      poster.as = "image";
+      poster.crossOrigin = "anonymous";
+      poster.fetchPriority = "high";
+      poster.href = href;
+      document.head.append(poster);
+    })();
+  </script>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/vicefm-192.png">
   <link rel="preload" href="manrope.woff2" as="font" type="font/woff2" crossorigin>

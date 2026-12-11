@@ -207,6 +207,7 @@ export function createArtView(root) {
   let nearby = [];
   let tuning = false;
   let holdBlur = false;
+  let firstPainted = false;
   let fade;
   let previousBackdrop;
   let width, height;
@@ -344,6 +345,11 @@ export function createArtView(root) {
     if (!current.asset) {
       paint(current, request.asset, false);
       setBlur();
+      // Leave the connection to the first poster until the browser can show it.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        firstPainted = true;
+        if (!document.hidden) warmNeighbors();
+      }));
       return;
     }
     // A fully opaque outgoing layer stays underneath the incoming image for the entire fade.
@@ -393,6 +399,10 @@ export function createArtView(root) {
 
     watch();
     reconcile();
+    if (firstPainted) warmNeighbors();
+  }
+
+  function warmNeighbors() {
     for (const neighbor of nearby) preload(neighbor);
   }
 

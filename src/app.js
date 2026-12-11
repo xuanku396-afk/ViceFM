@@ -3,7 +3,6 @@ import { createArtView, createMeter, formatCaption, stationFace, stationGenre } 
 import { privateEdition, referenceStations as gtaStations, defaultManifest } from "./profile.mjs";
 import { createSettingsStore } from "./settings-store.mjs";
 import { clockKey, stationPosition as broadcastPosition } from "./broadcast-clock.mjs";
-import { diagnoseAudio } from "./audio-diagnostics.mjs";
 import { openDirectoryPack, openFolderPack, openHostedPack, openManifestFile, readTimeline,
   verifyRange, mergeSources } from "./library-pack.mjs";
 import { createRadio } from "./radio-engine.mjs";
@@ -157,9 +156,11 @@ function loadTimeline(station) {
 }
 
 function refreshTimelines(extra = []) {
-  const audible = onAirStation(radio.snapshot());
+  const playback = radio.snapshot();
+  const listening = wantsPlayback || playback.playing;
   const focused = stations.find(station => station.id === focusedStation);
-  const desired = new Set([active, audible, focused, viewingTracks() ? detailStation : null, ...extra]);
+  const desired = new Set([listening ? active : null, listening ? onAirStation(playback) : null,
+    focused, viewingTracks() ? detailStation : null, ...extra]);
   for (const [station, job] of pendingTimelines) {
     if (desired.has(station)) continue;
     pendingTimelines.delete(station);
@@ -845,6 +846,7 @@ $("diagnose-audio")?.addEventListener("click", async event => {
       await verifyRange(remote.url, remote.bytes);
       setText(result, "HTTP 206 · 正在验证解码…");
     }
+    const { diagnoseAudio } = await import("./audio-diagnostics.mjs");
     await diagnoseAudio(target, message => setText(result, (remote ? "HTTP 206 · " : "") + message));
   } catch (error) {
     setText(result, "音源检查失败 · " + error.message);
@@ -1564,10 +1566,15 @@ if (privateEdition) {
 
 const key = new URL(location.href).searchParams.get("station");
 const reference = gtaByName.get(catalogKey(key));
-const savedId = settings.activeId?.replace(/^gta-radio:/, "gta-vi:");
+const savedId = typeof settings.activeId === "string" ? settings.activeId.replace(/^gta-radio:/, "gta-vi:") : undefined;
 const saved = stations.find(station => station.id === savedId);
 const direct = stations.find(station => station.id === key);
-const first = (reference ? gtaStationId(reference) : direct?.id) ??
+const initialId = document.documentElement.dataset.initialStation;
+delete document.documentElement.dataset.initialStation;
+const initial = !privateEdition && stations.find(station => station.id === initialId && playable(station));
+const available = key === "random" && !initial ? stations.filter(playable) : [];
+const shuffled = available.length ? available[Math.floor(Math.random() * available.length)] : undefined;
+const first = (initial || shuffled)?.id ?? (reference ? gtaStationId(reference) : direct?.id) ??
   (playable(saved) ? saved.id : stations.find(playable)?.id ?? saved?.id ?? stations[0]?.id);
 if (!serviceUnavailable) {
   renderStations(first);
