@@ -1,0 +1,27 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'app.vicefm.player'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'app.vicefm.player'
+        minSdk 23
+        targetSdk 35
+        versionCode providers.gradleProperty('vicefmVersionCode').orElse('1').get().toInteger()
+        versionName providers.gradleProperty('vicefmVersionName').orElse('0.1.0-dev').get()
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation project(':capacitor-android')
+    implementation 'androidx.media3:media3-exoplayer:1.6.1'
+    implementation 'androidx.media3:media3-session:1.6.1'
+    implementation 'androidx.media3:media3-datasource-okhttp:1.6.1'
+    implementation 'androidx.work:work-runtime:2.10.1'
+}

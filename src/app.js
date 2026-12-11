@@ -1,6 +1,6 @@
 import { createStationDeck } from "./vice-deck.mjs";
 import { createArtView, createMeter, formatCaption, stationFace, stationGenre } from "./vice-view.mjs";
-import { privateEdition, referenceStations as gtaStations, defaultManifest } from "./profile.mjs";
+import * as profile from "./profile.mjs";
 import { createSettingsStore } from "./settings-store.mjs";
 import { clockKey, stationPosition as broadcastPosition } from "./broadcast-clock.mjs";
 import { openDirectoryPack, openFolderPack, openHostedPack, openManifestFile, readTimeline,
@@ -12,6 +12,8 @@ import { installFullscreen } from "./fullscreen.mjs";
 import { cacheRecording, cachedRecording, removeRecording } from "./recording-store.mjs";
 import { alignLanguages, cueAt, indexCues, parseCaptions, recordingSegments } from "./timeline.mjs";
 
+const { privateEdition, referenceStations: gtaStations, defaultManifest } = profile;
+const android = profile.androidPlatform?.available ? profile.androidPlatform : undefined;
 const $ = id => document.getElementById(id);
 const gtaByName = new Map(gtaStations.flatMap(station =>
   [station.id, station.name].map(name => [catalogKey(name), station])));
@@ -25,9 +27,10 @@ const catalog = gtaStations.map(reference => prepare({
   referenceSegments: reference.tracks && recordingSegments(reference.tracks, reference.duration, reference.kind),
 }));
 const packaged = new Map();
-const webDownloads = !privateEdition && !globalThis.Capacitor?.isNativePlatform?.();
+const webDownloads = !privateEdition && !android;
 const offline = webDownloads && createOfflineLibrary();
-const hostedPackURL = defaultManifest && new URL(defaultManifest, location.href).href;
+const bundledPackURL = defaultManifest && new URL(defaultManifest, location.href).href;
+const hostPack = android ? android.manifestURL().catch(() => undefined) : undefined;
 const pendingTimelines = new Map();
 const checkedTimelines = new WeakSet();
 const captionText = new WeakMap();
@@ -54,8 +57,8 @@ let focusedStation;
 let cacheAbort;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const artwork = createArtView($("artwork"));
-const radio = createRadio({
-  position: stationPosition, onChange: playbackChanged, onFailure: tuneFailed,
+const radio = (android?.createRadio ?? createRadio)({
+  position: stationPosition, onChange: playbackChanged, onFailure: tuneFailed, onSelection: nativeSelection,
   preload: privateEdition ? "auto" : "metadata",
 });
 const meter = createMeter(radio, $("meter"));
@@ -371,6 +374,7 @@ function setMode(mode) {
   const positions = stations.filter(playable).map(station => [clockFor(station),
     station === active ? time() : stationPosition(station, now)]);
   settings.mode = mode;
+  radio.setMode?.(mode);
   for (const [id, offset] of positions) settings.clocks[id] = { offset, at: now };
   scheduleWarm();
   saveSettings();
@@ -393,6 +397,7 @@ function previewStation(id) {
 }
 
 function scheduleWarm() {
+  if (android) return;
   clearTimeout(warmer);
   const focused = stations.find(item => item.id === focusedStation);
   if (!wantsPlayback && !focused) {
@@ -417,6 +422,21 @@ function scheduleWarm() {
     refreshTimelines(focused ? [focused, ...preload] : preload);
     radio.warm(preload);
   }, delay);
+}
+
+function nativeSelection(id, intent) {
+  const station = stations.find(item => item.id === id);
+  if (!active || !station) return;
+  wantsPlayback = intent;
+  if (station !== active) {
+    active = station;
+    settings.activeId = id;
+    retryId = undefined;
+    mediaError = "";
+    syncSelection();
+    refreshTimelines();
+    saveSettings();
+  }
 }
 
 function playbackChanged() {
@@ -610,7 +630,7 @@ function render(playback = radio.snapshot()) {
   const segment = playback.audible === station.id ? cueAt(station.segmentIndex, playback.time) : undefined;
   const track = segment?.title || station.title || "";
   const artist = segment?.artist || station.artist || "";
-  updateMediaSession(station, track || station.name, artist, playback.playing);
+  if (!android) updateMediaSession(station, track || station.name, artist, playback.playing);
   if (document.hidden) return;
   if (presentation !== station) {
     clearCaption();
@@ -643,6 +663,7 @@ if (offline) installDownloads({
   changed: () => syncDownloads(true),
 });
 installFullscreen($("fullscreen-toggle"), message => { showFailure(message); render(); });
+android?.installResources(settingsMenu, settingsDialog);
 let finishSettingsSwitch;
 const settingsLabels = {
   language: { both: "双语", zh: "中文优先", en: "原文", off: "关闭" },
@@ -1519,13 +1540,20 @@ if (privateEdition) {
   } catch { /* Older private libraries may omit this manifest. */ }
 }
 
-if (hostedPackURL) {
-  try {
-    const { records, issues } = await openHostedPack(hostedPackURL, gtaStations);
+const updatedPackURL = hostPack && await hostPack;
+if (updatedPackURL || bundledPackURL) {
+  const readPack = async url => {
+    const { records, issues } = await openHostedPack(url, gtaStations);
     if (!privateEdition && (issues.length || !catalog.every(station =>
         records.some(record => record.id === station.id && playable(record) && (record.poster || record.backdrop))))) {
       throw new Error("媒体清单不完整");
     }
+    return { records, issues };
+  };
+  try {
+    const { records, issues } = updatedPackURL
+      ? await readPack(updatedPackURL).catch(() => readPack(bundledPackURL))
+      : await readPack(bundledPackURL);
     for (const record of records) {
       const station = mergePack(record, stations.find(item => item.id === record.id));
       packaged.set(station.id, station);
@@ -1632,11 +1660,32 @@ const first = (initial || shuffled)?.id ?? (reference ? gtaStationId(reference) 
 if (!serviceUnavailable) {
   const offlineFirst = webDownloads && !navigator.onLine &&
     !stations.find(station => station.id === first)?.blob ? stations.find(station => station.blob)?.id : undefined;
-  renderStations(offlineFirst ?? first);
-  choose(offlineFirst ?? first, false, true);
+  let restored;
+  if (android) {
+    try { restored = await radio.restore(); } catch { /* Allow the local interface to open. */ }
+    radio.setMode(settings.mode);
+  }
+  const native = restored?.intent && stations.find(station => station.id === restored.selected);
+  renderStations(native?.id ?? offlineFirst ?? first);
+  if (native) {
+    active = native;
+    nativeSelection(native.id, true);
+    settings.activeId = native.id;
+    syncSelection();
+    refreshTimelines();
+    saveSettings();
+    render();
+  } else if (android) {
+    active = stations.find(station => station.id === first);
+    settings.activeId = first;
+    syncSelection();
+    refreshTimelines();
+    saveSettings();
+    render();
+  } else choose(offlineFirst ?? first, false, true);
 }
 
-if (location.protocol !== "file:" && "serviceWorker" in navigator) {
+if (!android && location.protocol !== "file:" && "serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js", { scope: "./", updateViaCache: "none" }).catch(() => {});
 }
 

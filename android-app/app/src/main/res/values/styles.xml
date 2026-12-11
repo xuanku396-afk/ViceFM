@@ -1,0 +1,9 @@
+<resources>
+    <style name="ViceFMTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">#180f25</item>
+        <item name="android:statusBarColor">#180f25</item>
+        <item name="android:navigationBarColor">#180f25</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="colorAccent">#ffc8de</item>
+    </style>
+</resources>

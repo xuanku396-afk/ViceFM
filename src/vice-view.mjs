@@ -721,7 +721,7 @@ export function createMeter(radio, container) {
     const elapsed = lastFrame ? Math.min(now - lastFrame, 64) : 16.7;
     lastFrame = now;
     const { analyser } = radio;
-    const peak = playing && analyser ? readSpectrum(analyser) : 0;
+    const peak = !playing ? 0 : analyser ? readSpectrum(analyser) : radio.readSpectrum?.(energy) ?? 0;
     reference += (peak - reference) * (1 - Math.exp(-elapsed / (peak > reference ? 240 : 1250)));
     const gain = 1 / Math.max(.0025, reference);
     const bassAttack = 1 - Math.exp(-elapsed / 33);

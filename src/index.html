@@ -28,7 +28,7 @@
       const [id, , href] = target;
       document.documentElement.dataset.initialStation = id;
 
-      const origin = new URL(href).origin;
+      const origin = new URL(href, url).origin;
       if (origin !== url.origin) {
         const connection = document.createElement("link");
         connection.rel = "preconnect";

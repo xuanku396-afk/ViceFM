@@ -1,0 +1,39 @@
+#settings:has(.android-resources:not([hidden])) {
+  width: min(92vw, 39rem);
+}
+.android-resources {
+  max-height: min(65vh, 34rem);
+  max-height: min(65dvh, 34rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.resource-controls, .resource-row {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.resource-controls button, .resource-row button { min-height: 2.6rem; }
+.resource-controls label { display: flex; align-items: center; gap: .35rem; }
+.android-resources input, .resource-row progress { accent-color: #f4a8c0; }
+.android-resources input { min-width: 1.15rem; min-height: 1.15rem; }
+.resource-overview, .resource-feedback, .resource-row small { font-size: .8rem; color: #ece0ec; }
+.resource-feedback:empty { display: none; }
+.resource-list { list-style: none; padding: 0; margin: 0; }
+.resource-row { padding: .5rem .3rem; border-radius: .5rem; flex-wrap: nowrap; }
+.resource-row:focus-within { background: rgb(214 186 231 / .13); }
+.resource-row div { flex: 1; min-width: 0; }
+.resource-row small { display: block; }
+.resource-row progress { width: min(100%, 12rem); height: .4rem; }
+
+
+@supports not (height: 100dvh) {
+  #settings { max-height: calc(100vh - 28px); }
+  #settings-home, .track-sheet { max-height: calc(100vh - 64px); }
+  .track-scroll { max-height: min(53vh, 450px); }
+  @media (hover: none) and (pointer: coarse) {
+    html, body { height: 100vh; }
+    .caption-panel { bottom: max(clamp(98px, 18vh, 185px), calc(env(safe-area-inset-bottom) + 78px)); }
+  }
+}

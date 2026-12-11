@@ -1,0 +1,7 @@
+{
+  "appId": "app.vicefm.player",
+  "appName": "ViceFM",
+  "webDir": "public",
+  "server": { "androidScheme": "https", "hostname": "localhost" },
+  "android": { "backgroundColor": "#180f25", "allowMixedContent": false, "adjustMarginsForEdgeToEdge": "auto" }
+}

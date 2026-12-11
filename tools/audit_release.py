@@ -58,7 +58,15 @@ def screen_file(name, contents, registered):
         if sha256(contents).hexdigest() != permit["sha256"]:
             raise ValueError(f"Public asset hash mismatch: {name}")
         return
+    android_code = path.parts[0] == "android-app" and (
+        name == "android-app/.gitignore" or
+        path.suffix in {".md", ".txt", ".sh", ".py", ".mjs", ".css", ".java", ".xml", ".json", ".gradle", ".properties"}
+        and not any(part.startswith(".") or part in {"public", "mipmap", "radio", "media", "build", "node_modules"}
+                    for part in path.parts)
+        and path.name not in {"key.properties", "local.properties", "gradle-wrapper.properties", "google-services.json"}
+    )
     permitted_code = (
+        android_code or
         name in ROOT_FILES or name in {"assets/inventory.json", "docs/images/inventory.json"} or
         path.parts[0] in SOURCE_DIRS and path.suffix in TEXT and
         not any(part.startswith(".") or part in {"radio", "media", "masters", "originals", "vendor", "__pycache__"}
