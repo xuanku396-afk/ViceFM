@@ -49,7 +49,7 @@ def screenshot_inventory():
     return result
 
 
-def screen_file(name, contents, registered):
+def screen_file(name, contents, registered, *, android_history=False):
     path = PurePosixPath(name)
     if path.is_absolute() or ".." in path.parts:
         raise ValueError(f"Unsafe public path: {name}")
@@ -58,7 +58,15 @@ def screen_file(name, contents, registered):
         if sha256(contents).hexdigest() != permit["sha256"]:
             raise ValueError(f"Public asset hash mismatch: {name}")
         return
+    android_code = android_history and path.parts[0] == "android-app" and (
+        name == "android-app/.gitignore" or
+        path.suffix in {".md", ".txt", ".sh", ".py", ".mjs", ".css", ".java", ".xml", ".json", ".gradle", ".properties"}
+        and not any(part.startswith(".") or part in {"public", "mipmap", "radio", "media", "build", "node_modules"}
+                    for part in path.parts)
+        and path.name not in {"key.properties", "local.properties", "gradle-wrapper.properties", "google-services.json"}
+    )
     permitted_code = (
+        android_code or
         name in ROOT_FILES or name in {"assets/inventory.json", "docs/images/inventory.json"} or
         path.parts[0] in SOURCE_DIRS and path.suffix in TEXT and
         not any(part.startswith(".") or part in {"radio", "media", "masters", "originals", "vendor", "__pycache__"}
@@ -85,6 +93,9 @@ def verify_index():
 
 
 def verify_history():
+    # Checkout fetches all branches, including the separate Android project.
+    # Keep the web tree and its ancestors on the web-only allowlist.
+    web_history = set(git("rev-list", "HEAD").decode().splitlines())
     commits = git("rev-list", "--all").decode().splitlines()
     for commit in commits:
         if any(not email.endswith(("@localhost", "@users.noreply.github.com"))
@@ -106,7 +117,7 @@ def verify_history():
             mode, kind, oid = fields.split()
             if mode not in {"100644", "100755"} or kind != "blob":
                 raise ValueError(f"Non-regular file in Git history: {name}")
-            screen_file(name, git("cat-file", "blob", oid), approved)
+            screen_file(name, git("cat-file", "blob", oid), approved, android_history=commit not in web_history)
     print(f"Git history: {len(commits)} reviewed commits")
 
 

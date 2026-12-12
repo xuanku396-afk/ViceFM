@@ -12,7 +12,8 @@ export function installDownloads({ menu, dialog, library, stations, changed }) {
     parent.append(node);
     return node;
   };
-  const entry = make("button", "离线资源", menu, "settings-row settings-action");
+  const entry = make("button", "离线资源", menu, "settings-row settings-action download-entry");
+  menu.insertBefore(entry, document.getElementById("stop-radio"));
   entry.type = "button";
   const panel = make("section", "", menu.parentNode, "download-panel");
   panel.hidden = true;

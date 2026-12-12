@@ -7,6 +7,8 @@ python3 -m pip install --require-hashes -r requirements.lock
 python3 -m playwright install chromium
 node tests/check_digest.mjs
 node tests/check_network.mjs
+node tests/check_audio_session.mjs
+python3 tests/check_controls.py
 python3 tools/audit_release.py --source-only --history
 python3 tests/check_public.py
 python3 tests/check_public.py --private-root ../ViceFM

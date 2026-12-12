@@ -9,6 +9,7 @@ const playbackOf = slot => slot.indexed ?? slot.media;
 // positions get media elements. A staged element seeks while paused.
 export function createRadio({ position, onChange, onFailure, preload = "auto" }) {
   let bus;
+  let volume = 1;
   let context;
   let analyser;
   let requested;
@@ -88,6 +89,7 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
         analyser.smoothingTimeConstant = 0;
         analyser.maxDecibels = -12;
         bus = context.createGain();
+        bus.gain.value = volume;
         bus.connect(analyser);
         analyser.connect(context.destination);
         for (const slot of slots) {
@@ -125,11 +127,21 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
       const start = performance.now();
       const animate = now => {
         const progress = Math.min(1, (now - start) / (seconds * 1000));
-        slot.media.volume = previous + (target - previous) * progress;
+        slot.media.volume = volume * (previous + (target - previous) * progress);
         if (progress < 1) slot.volumeFrame = requestAnimationFrame(animate);
       };
       slot.volumeFrame = requestAnimationFrame(animate);
-    } else slot.media.volume = target;
+    } else slot.media.volume = volume * target;
+  }
+
+  function setVolume(value) {
+    if (!Number.isFinite(value)) return;
+    volume = Math.min(1, Math.max(0, value));
+    // Keep the master level independent of each slot's crossfade.
+    if (bus) bus.gain.setTargetAtTime(volume, context.currentTime, .012);
+    for (const slot of slots) {
+      if (!slot.gain) slot.media.volume = volume * slot.level;
+    }
   }
 
   function reset(slot) {
@@ -255,7 +267,7 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
     if (tryVariant && job.choices?.[job.choice + 1]) {
       const manual = wasOnAir || job.manual;
       const target = manual ? time : position(job.station, Date.now());
-      if (tune(job.station, target, job.choices, job.choice + 1, manual)) return;
+      if (tune(job.station, target, manual, job.choices, job.choice + 1)) return;
     }
     // Restore the still-audible selection after a failed cold tune.
     if (onAir) requested = { slot: onAir, slotId: onAir.id };
@@ -280,7 +292,7 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
     return false;
   }
 
-  function tune(station, target, choices = audioChoices(station), choice = 0, manual = false) {
+  function tune(station, target, manual = false, choices = audioChoices(station), choice = 0) {
     updateAudioSession(true);
     unlock();
     if (limitedWarmup && choice === 0) warmFailures.delete(station.id);
@@ -383,5 +395,5 @@ export function createRadio({ position, onChange, onFailure, preload = "auto" })
     };
   }
 
-  return { tune, warm, stop, seekTo, snapshot, get analyser() { return analyser; } };
+  return { tune, warm, stop, seekTo, snapshot, setVolume, get analyser() { return analyser; } };
 }

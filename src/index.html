@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>ViceFM</title>
-  <meta name="theme-color" content="#180f25">
+  <meta name="theme-color" content="#100c19">
   <meta name="description" content="ViceFM · An independent radio player with a live dial, bilingual captions and offline listening.">
   <script type="application/json" id="startup-stations">[]</script>
   <script>
@@ -52,6 +52,14 @@
   <script type="module" src="app.js"></script>
 </head>
 <body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0">
+    <symbol id="heart" viewBox="0 0 24 24">
+      <path d="M12 20.8 3.5 12.6C-2 6.8 5.9-.6 11.4 5l.6.7.6-.7C18.1-.6 26 6.8 20.5 12.6Z"/>
+    </symbol>
+    <symbol id="skip" viewBox="0 0 24 24">
+      <path fill="currentColor" stroke="none" d="M3 5.4c0-1.2 1.25-1.9 2.3-1.25l10.35 6.57a1.5 1.5 0 0 1 0 2.56L5.3 19.85c-1.05.65-2.3-.05-2.3-1.25zM18 5.1a1.55 1.55 0 1 1 3.1 0v13.8a1.55 1.55 0 1 1-3.1 0z"/>
+    </symbol>
+  </svg>
   <div class="artwork" id="artwork" aria-hidden="true">
     <div class="scene"><canvas class="scene-soft"></canvas><canvas class="scene-lyric"></canvas></div>
     <div class="scene"><canvas class="scene-soft"></canvas><canvas class="scene-lyric"></canvas></div>
@@ -59,16 +67,33 @@
   </div>
   <header class="masthead">
     <button class="brand" id="settings-open" type="button" aria-label="ViceFM 设置" aria-haspopup="dialog">
-      <svg class="brand-glyph" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-        <defs><linearGradient id="vice-mark-color" x1="20%" y1="0%" x2="55%" y2="100%">
-          <stop stop-color="#ffe2c9"/><stop offset=".58" stop-color="#f4a8c0"/><stop offset="1" stop-color="#d798ca"/>
+      <svg class="brand-glyph" viewBox="0 0 42 32" aria-hidden="true">
+        <defs><linearGradient id="vice-mark-color" x1="0" y1="0" x2="0" y2="1">
+          <stop stop-color="#ffe1a8"/><stop offset=".5" stop-color="#ff8e8a"/><stop offset="1" stop-color="#ff4dab"/>
         </linearGradient></defs>
-        <path fill="url(#vice-mark-color)" d="M0 11H30L55 60 73 31H100L58 100H48Z"/>
+        <path fill="url(#vice-mark-color)" d="M0 1h12l3 15.7L28 1h13L21 25.4H6.2L4.9 20h12.6l1.5-1.8H4.4L3.3 13.6H13l-.4-1.9H2.85L1.8 7.4h9.9l-.4-1.9H1.35ZM6.7 27.4h12.6L16.4 31H7.6Z"/>
       </svg>
-      <span class="wordmark"><span class="wordmark-v">V</span>ice<span class="wordmark-fm">FM</span></span>
+      <span class="wordmark">Vice<span class="wordmark-fm">FM</span></span>
     </button>
+    <div class="header-tools">
+      <button class="tool library-open" id="library-open" type="button" aria-haspopup="dialog" aria-keyshortcuts="/" title="电台库 (/)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.7"/><rect x="14" y="3" width="7" height="7" rx="1.7"/><rect x="3" y="14" width="7" height="7" rx="1.7"/><rect x="14" y="14" width="7" height="7" rx="1.7"/></svg>
+        电台库
+      </button>
+      <button class="tool" id="preferences" type="button" aria-haspopup="dialog" title="设置" aria-label="设置">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m9.7 3 .5-1h3.6l.9 2.5 2 .9 2.4-1.2 2.4 2.7-1.2 2.3.7 2 2 1v2.9l-2.4 1-.8 1.7.7 2.1-2.4 2.2-2.2-1.1-2 .7-.8 1.9H10l-.9-2.3-1.8-.8-2.2.8-2.4-2.6 1.1-2.2-.8-2-2-1v-3.1l2.4-.9.9-1.9-.9-2.1 2.4-2.3 2.2 1.1 1.5-.6Z" transform="translate(1 .6) scale(.92 .89)"/>
+          <circle cx="12" cy="12" r="3.55"/>
+        </svg>
+      </button>
+    </div>
   </header>
   <nav class="station-deck" id="stations" aria-label="电台调频" aria-keyshortcuts="Q"></nav>
+  <div class="tuner-guide" aria-hidden="true">
+    <div class="tuner-channel">CH <b id="tuner-index"></b> <span id="tuner-total"></span></div>
+    <div class="tuner-keys"><kbd>←</kbd> <kbd>→</kbd> 选台 <span></span> 松开 <kbd>Q</kbd> 收听 <span></span> <kbd>Esc</kbd> 取消</div>
+    <div class="tuner-touch">左右滑动选台 · 上滑确认</div>
+  </div>
   <main class="listening" aria-label="电台画面">
     <div class="caption-panel" id="captions" hidden>
       <div class="caption-content">
@@ -79,33 +104,99 @@
     </div>
   </main>
   <footer class="radio-status">
+    <div class="airtime" id="airtime" hidden>
+      <time id="elapsed">0:00</time>
+      <div class="scale" id="scale">
+        <div class="ticks"></div>
+        <div class="needle"></div>
+        <input type="range" min="0" max="1" step="1" value="0" id="seek" aria-label="广播进度">
+        <div class="cue-preview" id="cue-preview" hidden><time></time><span></span></div>
+      </div>
+      <time id="duration"></time>
+    </div>
     <button id="radio-status-button" class="on-air-button" type="button" aria-label="收听电台">
       <span class="now-mark" id="now-mark"></span>
       <span class="on-air-copy">
-        <strong id="station-name"></strong>
-        <span class="track-line"><span id="track-title"></span><span id="track-artist"></span></span>
+        <span class="station-line">
+          <strong id="station-name"></strong>
+          <span class="meter" id="meter" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </span>
+        </span>
+        <span class="track-line"><span id="channel-no"></span><span id="track-title"></span><span id="track-artist"></span></span>
       </span>
     </button>
-    <span class="signal-status" id="status" role="status"><span>待调频</span></span>
-    <div class="radio-status-controls">
-      <span class="meter" id="meter" aria-hidden="true">
-        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-      </span>
-      <button class="fullscreen-toggle" id="fullscreen-toggle" type="button" aria-label="全屏">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path class="fullscreen-enter" d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>
-          <path class="fullscreen-exit" d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5"/>
+    <div class="transport" role="group" aria-label="播放控制">
+      <button class="tool favorite" id="favorite" type="button" aria-label="收藏电台" aria-pressed="false" title="收藏电台">
+        <svg aria-hidden="true"><use href="#heart"/></svg>
+      </button>
+      <button class="tool skip" id="previous" type="button" aria-label="上一台" aria-keyshortcuts="ArrowLeft" title="上一台 (←)">
+        <svg aria-hidden="true"><use href="#skip"/></svg>
+      </button>
+      <button class="tool play" id="play" type="button" aria-label="播放" aria-keyshortcuts="Space" title="播放 (空格)">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="play-icon" d="M6 4.7c0-1.4 1.4-2.2 2.6-1.5l12 7.3a1.75 1.75 0 0 1 0 3l-12 7.3C7.4 21.5 6 20.7 6 19.3Z"/>
+          <path class="pause-icon" d="M5 5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 10 5v14a1.5 1.5 0 0 1-1.5 1.5h-2A1.5 1.5 0 0 1 5 19ZM14 5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 19 5v14a1.5 1.5 0 0 1-1.5 1.5h-2A1.5 1.5 0 0 1 14 19Z"/>
+        </svg>
+      </button>
+      <button class="tool skip" id="next" type="button" aria-label="下一台" aria-keyshortcuts="ArrowRight" title="下一台 (→)">
+        <svg aria-hidden="true"><use href="#skip"/></svg>
+      </button>
+      <button class="tool" id="tracks" type="button" aria-label="电台曲目" aria-haspopup="dialog" title="电台曲目">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h13M3 11h8M3 17h5m11 .2V8l3-1"/><ellipse cx="15.9" cy="17.8" rx="3.1" ry="2.75"/></svg>
+      </button>
+    </div>
+    <div class="utilities" role="group" aria-label="收听选项">
+      <button class="tool" id="cc" type="button" aria-label="字幕" aria-keyshortcuts="C" aria-pressed="true" title="关闭字幕 (C)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="4.5" width="21" height="15" rx="3"/><path d="M10 10a2.5 2.5 0 1 0 0 4m8-4a2.5 2.5 0 1 0 0 4"/></svg>
+      </button>
+      <div class="volume">
+        <button class="tool" id="mute" type="button" aria-label="静音" aria-keyshortcuts="M" aria-pressed="false" title="静音 (M)">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 9h4l5-5v16l-5-5H3z"/>
+            <path class="sound" d="M15.5 8.5a5 5 0 0 1 0 7m3-10a9 9 0 0 1 0 13"/>
+            <path class="silence" d="m16 9 6 6m0-6-6 6"/>
+          </svg>
+        </button>
+        <input type="range" min="0" max="100" value="100" id="volume" aria-label="音量">
+      </div>
+      <button class="tool" type="button" id="fullscreen-toggle" aria-label="全屏" aria-keyshortcuts="F" title="全屏 (F)" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="expand" d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>
+          <path class="contract" d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/>
         </svg>
       </button>
     </div>
+    <span class="signal-status" id="status" role="status"><span>待调频</span></span>
   </footer>
+  <dialog id="library" aria-labelledby="library-title">
+    <header class="library-header">
+      <h2 id="library-title">电台库</h2>
+      <button type="button" class="settings-header-button settings-close" id="library-close" aria-label="关闭电台库">×</button>
+    </header>
+    <label class="search-field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+      <input id="search" placeholder="搜索电台、曲风、歌曲或艺人" type="search" aria-label="搜索电台、曲风、歌曲或艺人" autocomplete="off" spellcheck="false">
+    </label>
+    <div id="filters" role="group" aria-label="电台分类">
+      <button type="button" data-filter="all" aria-pressed="true">全部</button>
+      <button type="button" data-filter="music" aria-pressed="false">音乐</button>
+      <button type="button" data-filter="talk" aria-pressed="false">谈话</button>
+      <button type="button" data-filter="podcast" aria-pressed="false">播客</button>
+      <button type="button" data-filter="saved" aria-pressed="false">收藏</button>
+    </div>
+    <div class="library-scroll">
+      <div id="channels"></div>
+      <h3 id="matches-heading" hidden>曲目</h3>
+      <div id="matches"></div>
+      <button id="more" class="quiet" type="button" hidden>查看更多曲目</button>
+      <p id="library-hint" role="status"></p>
+    </div>
+  </dialog>
   <dialog id="settings" aria-labelledby="settings-title">
     <div id="settings-home">
       <header class="settings-header">
         <h2 id="settings-title" tabindex="-1" autofocus>设置</h2>
-        <!-- private:start -->
-        <button class="settings-header-button" id="settings-tools-open" type="button">本机工具</button>
-        <!-- private:end -->
         <button class="settings-header-button settings-close" id="settings-close" type="button" aria-label="关闭设置">×</button>
       </header>
       <div id="settings-menu">
@@ -136,14 +227,6 @@
         <button class="settings-row settings-action" id="station-details-open" type="button">当前电台曲目</button>
         <button class="settings-row settings-action" id="stop-radio" type="button">停止收听</button>
       </div>
-      <!-- private:start -->
-      <div id="settings-tools" hidden>
-        <button class="settings-row settings-action" id="gta-browse" type="button">电台目录</button>
-        <button class="settings-row settings-action" id="import-open" type="button">管理录音与字幕</button>
-        <button class="settings-row settings-action" id="diagnose-audio" type="button">测试本机音频兼容性</button>
-        <p class="hint" id="audio-diagnostic-result" role="status"></p>
-      </div>
-      <!-- private:end -->
     </div>
     <section id="gta-details" class="track-sheet" hidden>
       <header class="track-header">

@@ -240,8 +240,8 @@ function paintBackdrop(slot, width, height, compact, paintPoster, mobile) {
   const shade = lyric.getContext("2d");
   shade.drawImage(canvas, 0, 0);
   shade.globalCompositeOperation = "destination-in";
-  shade.translate(canvas.width * (compact ? .32 : .21), canvas.height * (compact ? .75 : .67));
-  shade.scale(canvas.width * (compact ? .73 : .39), canvas.height * (compact ? .24 : .31));
+  shade.translate(canvas.width * (compact ? .32 : .23), canvas.height * (compact ? .66 : .63));
+  shade.scale(canvas.width * (compact ? .73 : .45), canvas.height * (compact ? .27 : .35));
   const feather = shade.createRadialGradient(0, 0, 0, 0, 0, 1);
   feather.addColorStop(.08, "#000");
   feather.addColorStop(.42, "#000a");
@@ -456,6 +456,16 @@ export function createArtView(root) {
       const [x, y] = coverPosition(asset.image, width, height, asset.art.focus);
       asset.image.style.setProperty("--poster-x", x * 100 + "%");
       asset.image.style.setProperty("--poster-y", y * 100 + "%");
+    } else if (asset.art.poster && !cover &&
+        (backdrop.viewWidth !== width || backdrop.viewHeight !== height || backdrop.cover)) {
+      // Blend the poster's printed masthead and letterbox edges into its own
+      // soft layer. The foreground image still uses its full, contained frame.
+      const { naturalWidth, naturalHeight, style } = asset.image;
+      const scale = Math.min(width / naturalWidth, height / naturalHeight);
+      const margin = Math.max(0, (width - naturalWidth * scale) / 2);
+      style.setProperty("--print-height", naturalHeight * scale + "px");
+      style.setProperty("--side-inset", margin + "px");
+      style.setProperty("--side-fade", Math.min(margin, naturalWidth * scale * .045) + "px");
     }
     backdrop.viewWidth = width;
     backdrop.viewHeight = height;
@@ -737,7 +747,8 @@ export function createMeter(radio, container) {
       if (lift > .003) moving = true;
       if (Math.abs(lift - drawn[index]) >= .003) {
         drawn[index] = lift;
-        bars[index].style.transform = "scaleY(" + (rest + (1 - rest) * lift).toFixed(3) + ")";
+        // Leave a little headroom beside the station name at peak level.
+        bars[index].style.transform = "scaleY(" + (rest + (.94 - rest) * lift).toFixed(3) + ")";
       }
     }
     if (moving) frame = requestAnimationFrame(render);

@@ -14,9 +14,9 @@ When a browser offers app installation, use its **Install app** or **Add to Home
 
 ### Offline and fullscreen / 离线与全屏
 
-Open **ViceFM → 离线资源** to download individual stations or the complete lineup. A complete download includes the recording, its bilingual captions, track list and artwork. The app shell is saved separately, so a later visit can open offline. The top-right fullscreen control follows the browser's capabilities and preserves the active station and listening position.
+Open **ViceFM → 离线资源** to download individual stations or the complete lineup. A complete download includes the recording, its bilingual captions, track list and artwork. The app shell is saved separately, so a later visit can open offline. The fullscreen control next to the volume slider follows the browser's capabilities and preserves the active station and listening position.
 
-点击左上角 **ViceFM → 离线资源**，可单台或批量下载。已下载的录音优先从本机读取，其他频道继续联网播放。右上角按钮切换全屏。全屏可用性及系统导航栏是否隐藏由浏览器和车机系统决定。
+点击左上角 **ViceFM → 离线资源**，可单台或批量下载。已下载的录音优先从本机读取，其他频道继续联网播放。点击音量旁的全屏按钮或按 F 切换全屏。全屏可用性及系统导航栏是否隐藏由浏览器和车机系统决定。
 
 Offline downloads need HTTPS, Service Worker, Cache Storage and an origin-private file system. ViceFM streams audio to disk and requests persistent storage where supported. A browser can still clear site data. Valid downloads survive site updates. If the recording is unchanged, **更新** refreshes the attachments while reusing the recording. **清空资源** removes station downloads and keeps the offline app shell.
 

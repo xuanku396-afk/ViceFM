@@ -1,4 +1,6 @@
 import { createStationDeck } from "./vice-deck.mjs";
+import { createPlayerControls, formatTime } from "./player-controls.mjs";
+import { createLibrary } from "./station-library.mjs";
 import { createArtView, createMeter, formatCaption, stationFace, stationGenre } from "./vice-view.mjs";
 import { privateEdition, referenceStations as gtaStations, defaultManifest } from "./profile.mjs";
 import { createSettingsStore } from "./settings-store.mjs";
@@ -8,7 +10,6 @@ import { openDirectoryPack, openFolderPack, openHostedPack, openManifestFile, re
 import { createRadio } from "./radio-engine.mjs";
 import { createOfflineLibrary, supportsOffline } from "./offline-library.mjs";
 import { installDownloads } from "./download-panel.mjs";
-import { installFullscreen } from "./fullscreen.mjs";
 import { cacheRecording, cachedRecording, removeRecording } from "./recording-store.mjs";
 import { alignLanguages, cueAt, indexCues, parseCaptions, recordingSegments } from "./timeline.mjs";
 
@@ -62,6 +63,16 @@ const meter = createMeter(radio, $("meter"));
 const deck = createStationDeck($("stations"), {
   select: (id, preservePlayback) => choose(id, preservePlayback ? wantsPlayback : true), face: stationFace, describe: stationGenre, preview: previewStation,
 });
+const library = createLibrary({
+  stations: () => stations, current: () => onAirStation(radio.snapshot()),
+  settings, save: saveSettings, tune: playAt, prepareTracks,
+});
+const controls = createPlayerControls({
+  radio, settings, save: saveSettings, toggle: () => wantsPlayback ? pause() : start(), step,
+  tracks: () => openStationDetails(onAirStation(radio.snapshot())), captions: toggleCaptions,
+  library: () => library.open(true), position: stationPosition, seekTo: adjustPosition, prepareTracks,
+  error: message => { showFailure(message); render(); },
+});
 
 document.addEventListener("pointerdown", event => {
   if (!event.isPrimary || event.pointerType !== "touch") return;
@@ -83,6 +94,10 @@ function readSettings() {
     activeId: saved?.activeId,
     mode: saved?.mode === "resume" ? "resume" : "live",
     language: ["both", "zh", "en", "off"].includes(saved?.language) ? saved.language : "both",
+    lastLanguage: ["zh", "en"].includes(saved?.lastLanguage) ? saved.lastLanguage : "both",
+    volume: Number.isFinite(saved?.volume) ? Math.max(0, Math.min(100, saved.volume)) : 100,
+    muted: saved?.muted === true,
+    favorites: Array.isArray(saved?.favorites) ? saved.favorites.filter(id => typeof id === "string") : [],
     lyrics: saved?.lyrics ?? true,
     dj: saved?.dj ?? true,
     offsets: saved?.offsets ?? {},
@@ -137,6 +152,22 @@ const clockFor = station => clockKey(station, privateEdition);
 function remember(now = Date.now(), playback = radio.snapshot()) {
   const audible = stations.find(station => station.id === playback.audible);
   if (audible) settings.clocks[clockFor(audible)] = { offset: playback.time, at: now };
+}
+
+async function prepareTracks(station, signal) {
+  const tracks = station?.sidecars?.tracks;
+  if (!tracks || station.segments) return;
+  try {
+    const { data } = await readTimeline({
+      duration: station.duration, kind: station.kind, sidecars: { tracks },
+    }, signal);
+    if (data.segments && !station.segments) {
+      station.segments = data.segments;
+      station.segmentIndex = indexCues(data.segments);
+    }
+  } catch (error) {
+    if (!signal?.aborted) throw error;
+  }
 }
 
 function loadTimeline(station) {
@@ -275,7 +306,7 @@ function showFailure(message) {
   }, 6000);
 }
 
-function choose(id, play, restore = false) {
+function choose(id, play, restore = false, startAt) {
   const station = stations.find(item => item.id === id);
   if (!station) return;
   const now = Date.now();
@@ -293,7 +324,10 @@ function choose(id, play, restore = false) {
     render();
     return;
   }
-  if (active?.id === id && !restore && (!play || wantsPlayback)) return;
+  if (active?.id === id && !restore && (!play || wantsPlayback)) {
+    if (Number.isFinite(startAt)) adjustPosition(startAt);
+    return;
+  }
   remember(now);
   active = station;
   settings.activeId = id;
@@ -303,7 +337,9 @@ function choose(id, play, restore = false) {
   wantsPlayback = play;
   syncSelection();
   if (play) {
-    if (!radio.tune(station, stationPosition(station, now))) {
+    const manual = Number.isFinite(startAt);
+    if (manual) settings.clocks[clockFor(station)] = { offset: startAt, at: now };
+    if (!radio.tune(station, startAt ?? stationPosition(station, now), manual)) {
       tuneFailed(id, radio.snapshot().audible, "无法切换录音");
     }
   } else radio.stop();
@@ -311,6 +347,10 @@ function choose(id, play, restore = false) {
   scheduleWarm();
   saveSettings();
   render();
+}
+
+function playAt(station, startAt) {
+  choose(station.id, true, false, startAt);
 }
 
 function tuneFailed(id, audibleId, reason) {
@@ -346,7 +386,7 @@ function pause() {
 
 function step(direction) {
   const available = stations.filter(playable);
-  if (!available.length) return;
+  if (!active || !available.length) return;
   const index = available.findIndex(item => item.id === active.id);
   const next = index < 0 ? (direction > 0 ? 0 : available.length - 1)
     : (index + direction + available.length) % available.length;
@@ -387,6 +427,10 @@ function updateArtwork() {
 
 function previewStation(id) {
   focusedStation = id;
+  if (id) {
+    setText($("tuner-index"), String(stations.findIndex(station => station.id === id) + 1).padStart(2, "0"));
+    setText($("tuner-total"), "/ " + stations.length);
+  }
   refreshTimelines();
   updateArtwork();
   scheduleWarm();
@@ -444,14 +488,6 @@ function updateCaptionFrame(timestamp) {
   captionFrame = requestAnimationFrame(updateCaptionFrame);
 }
 
-function formatTime(seconds) {
-  const value = Math.max(0, Math.floor(seconds || 0));
-  const minutes = Math.floor(value / 60);
-  const rest = String(value % 60).padStart(2, "0");
-  if (minutes < 60) return minutes + ":" + rest;
-  return Math.floor(minutes / 60) + ":" + String(minutes % 60).padStart(2, "0") + ":" + rest;
-}
-
 function setText(element, value) {
   if (element.textContent !== value) element.textContent = value;
 }
@@ -498,6 +534,7 @@ function renderCaption(playback = radio.snapshot(), station = onAirStation(playb
   captionHiding = false;
   setText(chinese, zh);
   setText(source, en);
+  panel.classList.toggle("long-caption", zh.length * 2 + en.length > 145);
   chinese.hidden = !zh;
   source.hidden = !en;
   panel.hidden = false;
@@ -622,10 +659,10 @@ function render(playback = radio.snapshot()) {
   setText($("status").lastElementChild, mediaError);
   $("status").classList.toggle("is-visible", Boolean(mediaError));
   const button = $("radio-status-button");
-  const label = (wantsPlayback ? "正在收听 " : "收听 ") + station.name;
+  const label = (wantsPlayback ? "查看曲目 " : "收听 ") + station.name;
   if (button.getAttribute("aria-label") !== label) button.setAttribute("aria-label", label);
-  const disabled = String(wantsPlayback);
-  if (button.getAttribute("aria-disabled") !== disabled) button.setAttribute("aria-disabled", disabled);
+  controls.update(station, playback, wantsPlayback, station.id !== active.id, stations.indexOf(station) + 1);
+  library.update(station);
   meter.update(playback.playing);
   if (playback.playing && !captionFrame) captionFrame = requestAnimationFrame(updateCaptionFrame);
   setText($("track-title"), track && track !== station.name ? track : stationGenre(station));
@@ -642,7 +679,6 @@ if (offline) installDownloads({
   menu: settingsMenu, dialog: settingsDialog, library: offline, stations: () => [...packaged.values()],
   changed: () => syncDownloads(true),
 });
-installFullscreen($("fullscreen-toggle"), message => { showFailure(message); render(); });
 let finishSettingsSwitch;
 const settingsLabels = {
   language: { both: "双语", zh: "中文优先", en: "原文", off: "关闭" },
@@ -669,6 +705,22 @@ function renderSettings() {
   setText($("mode-value"), settingsLabels.mode[settings.mode]);
   const offset = captionOffset();
   setText($("offset-value"), (offset > 0 ? "+" : "") + offset.toFixed(1) + " 秒");
+  const enabled = settings.language !== "off" && (settings.lyrics || settings.dj);
+  $("cc").setAttribute("aria-pressed", String(enabled));
+  $("cc").title = (enabled ? "关闭" : "开启") + "字幕 (C)";
+}
+
+function toggleCaptions() {
+  if (settings.language !== "off" && (settings.lyrics || settings.dj)) {
+    settings.lastLanguage = settings.language;
+    settings.language = "off";
+  } else {
+    if (settings.language === "off") settings.language = settings.lastLanguage;
+    if (!settings.lyrics && !settings.dj) settings.lyrics = settings.dj = true;
+  }
+  saveSettings();
+  renderSettings();
+  renderCaption();
 }
 
 function changeSetting(field, direction, coarse = false) {
@@ -688,19 +740,12 @@ function changeSetting(field, direction, coarse = false) {
       renderSettings();
       return;
     }
+    if (next === "off") settings.lastLanguage = settings.language;
     settings.language = next;
   }
   saveSettings();
   renderSettings();
   renderCaption();
-}
-
-function setSettingsTools(open) {
-  if (!privateEdition) return;
-  settingsMenu.hidden = open;
-  $("settings-tools").hidden = !open;
-  setText($("settings-title"), open ? "本机工具" : "设置");
-  setText($("settings-tools-open"), open ? "返回" : "本机工具");
 }
 
 function viewingTracks() {
@@ -775,13 +820,14 @@ function outsideSettings(event) {
 }
 
 let pressedBackdrop = false;
-$("settings-open").addEventListener("click", event => {
+function openSettings(event) {
   if (settingsDialog.open) return;
   pressedBackdrop = false;
-  setSettingsTools(false);
   renderSettings();
   showSettingsView(settingsHome, event.detail === 0 ? settingsMenu.firstElementChild : undefined);
-});
+}
+$("settings-open").addEventListener("click", openSettings);
+$("preferences").addEventListener("click", openSettings);
 $("settings-close").addEventListener("click", closeSettings);
 settingsDialog.addEventListener("cancel", event => {
   event.preventDefault();
@@ -815,11 +861,6 @@ settingsMenu.addEventListener("click", event => {
   const direction = event.target.closest("[data-direction]")?.dataset.direction;
   if (direction) changeSetting(row.dataset.setting, Number(direction));
 });
-$("settings-tools-open")?.addEventListener("click", event => {
-  const open = !$("settings-menu").hidden;
-  setSettingsTools(open);
-  (open ? $("gta-browse") : event.currentTarget).focus();
-});
 
 window.addEventListener("pagehide", () => {
   remember();
@@ -833,35 +874,9 @@ document.addEventListener("visibilitychange", () => {
   } else render();
 });
 
-$("gta-browse")?.addEventListener("click", async () => {
-  if (!await closeSettings()) return;
-  $("gta-library").open = true;
-  $("import").showModal();
-});
 $("radio-status-button").addEventListener("click", () => {
-  if (!wantsPlayback) start();
-});
-$("diagnose-audio")?.addEventListener("click", async event => {
-  const button = event.currentTarget;
-  const target = playable(active) ? active : stations.find(playable);
-  const result = $("audio-diagnostic-result");
-  if (!target) {
-    setText(result, "请先挂载或导入一台电台录音。");
-    return;
-  }
-  button.disabled = true;
-  setText(result, "正在检验本机解码与定位…");
-  try {
-    const remote = (target.variants ?? [target]).find(variant => variant.url && !variant.blob);
-    if (remote) {
-      await verifyRange(remote.url, remote.bytes);
-      setText(result, "HTTP 206 · 正在验证解码…");
-    }
-    const { diagnoseAudio } = await import("./audio-diagnostics.mjs");
-    await diagnoseAudio(target, message => setText(result, (remote ? "HTTP 206 · " : "") + message));
-  } catch (error) {
-    setText(result, "音源检查失败 · " + error.message);
-  } finally { button.disabled = false; }
+  if (wantsPlayback) openStationDetails(onAirStation(radio.snapshot()));
+  else start();
 });
 $("stop-radio").addEventListener("click", () => {
   pause();
@@ -871,8 +886,7 @@ $("gta-track-list").addEventListener("click", event => {
   const button = event.target.closest("button[data-start]");
   if (!button || !detailStation || !viewingTracks()) return;
   closeSettings();
-  choose(detailStation.id, true);
-  adjustPosition(Number(button.dataset.start));
+  playAt(detailStation, Number(button.dataset.start));
 });
 trackScroll.addEventListener("scroll", () => {
   if (!viewingTracks()) return;
@@ -903,11 +917,6 @@ $("gta-catalog")?.addEventListener("click", event => {
 
 $("station-details-open").addEventListener("click", () => {
   if (settingsDialog.classList.contains("is-entered")) openStationDetails();
-});
-$("import-open")?.addEventListener("click", async () => {
-  if (!await closeSettings()) return;
-  $("import-status").textContent = "";
-  $("import").showModal();
 });
 if ("mediaSession" in navigator) {
   for (const [name, handler] of [

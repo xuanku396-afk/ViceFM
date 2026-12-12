@@ -60,6 +60,17 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
     return "none";
   }
 
+  // Reserve matching space for the wordmark and controls on both ends.
+  // On narrow screens the dock sits on its own row, below the masthead.
+  function dockLayout() {
+    const stacked = width < 740 && height > 480;
+    const small = height <= 480 || width < 740;
+    const tools = small ? 128 + width * .037 : 164 + width * .037;
+    const inset = stacked ? 0 : Math.min(width / 2 - 42, Math.max(tools, (width - 680) / 2));
+    return { inset, size: small ? 42 : 48, spacing: small ? 54 : 64,
+      y: stacked ? 88 : small ? 35 : 46 };
+  }
+
   function measureMobileDeck() {
     const style = getComputedStyle(deck);
     const insets = {
@@ -78,7 +89,8 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
 
   function paintMobile(position, duration) {
     const compact = width < 670;
-    const dockSize = compact ? 46 : 54;
+    const dock = dockLayout();
+    const dockSize = dock.size;
     const openSize = Math.min(125, Math.max(75, width * .092));
     const openStep = openSize + (compact ? 17 : 30);
     const progress = touchProgress ?? Number(expanded);
@@ -86,12 +98,12 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
     const size = dockSize + (openSize - dockSize) * progress;
     const center = (width + left - right) / 2;
     const usableHeight = height - top - bottom;
-    const dockY = top + Math.min(94, width > height ? Math.max(89, usableHeight * .26)
-      : Math.max(compact ? 76 : 85, usableHeight * .117));
+    const dockY = top + dock.y;
     const openY = top + usableHeight * .455;
     const y = dockY + (openY - dockY) * progress;
     const feather = compact ? 38 : 57;
-    step = (dockSize + (compact ? 11 : 14)) * (1 - progress) + openStep * progress;
+    const margin = dock.inset * (1 - progress);
+    step = dock.spacing * (1 - progress) + openStep * progress;
     const moveTime = duration + "ms";
     if (deck.style.getPropertyValue("--move-time") !== moveTime) deck.style.setProperty("--move-time", moveTime);
     const tuning = progress.toFixed(4);
@@ -151,9 +163,10 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
         animation.startTime = document.timeline.currentTime;
         animationByTile.set(button, animation);
       }
-      const edge = Math.min(centerX - left, width - right - centerX) + feather * .44;
+      const edge = Math.min(centerX - left, width - right - centerX) - margin + (margin ? 0 : feather * .44);
       const opacity = Math.max(0, Math.min(1, edge / feather));
-      button.style.opacity = (opacity * (selected ? 1 : .91)).toFixed(3);
+      button.style.opacity = (opacity * (selected ? 1 : .82 + progress * .09)).toFixed(3);
+      button.style.pointerEvents = opacity ? "" : "none";
       const blur = progress * Math.max(0, 1 - edge / feather) * 1.25;
       button.classList.toggle("near-edge", blur > 0);
       if (blur > 0) button.style.setProperty("--edge-blur", blur.toFixed(2) + "px");
@@ -175,13 +188,13 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
       return;
     }
     const compact = width < 670;
-    const base = compact ? 46 : 54;
-    const targetSize = expanded ? Math.min(125, Math.max(75, width * .092)) : base;
-    const leading = expanded || compact ? 0 : Math.max(168, Math.min(75, width * .041) + 145);
-    const center = (width + leading) / 2;
-    const y = expanded ? height * .455 : compact ? 92 : 59;
+    const dock = dockLayout();
+    const targetSize = expanded ? Math.min(125, Math.max(75, width * .092)) : dock.size;
+    const leading = expanded ? 0 : dock.inset;
+    const center = width / 2;
+    const y = expanded ? height * .455 : dock.y;
     const feather = compact ? 38 : 57;
-    step = targetSize + (expanded ? compact ? 17 : 30 : compact ? 11 : 14);
+    step = expanded ? targetSize + (compact ? 17 : 30) : dock.spacing;
     // A settled tile is at its last painted geometry. Only interrupted animations
     // need a layout read to start the next interpolation from their actual position.
     const animate = duration > 0 && !motion.matches;
@@ -198,7 +211,7 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
     if (document.body.style.getPropertyValue("--tune") !== tuning) document.body.style.setProperty("--tune", tuning);
     const labelWidth = Math.round(step - 5);
     const labelTop = Math.round(y + targetSize * .55 + (compact ? 13 : 16));
-    const edgePadding = expanded || compact ? feather : 0;
+    const edgePadding = leading ? 0 : feather;
     for (let index = 0; index < buttons.length; index += 1) {
       const button = buttons[index];
       const label = labels[index];
@@ -206,7 +219,7 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
       const centerX = center + distance * step;
       const foremost = button.classList.contains("is-selected");
       const size = Math.round(targetSize * (foremost ? 1.075 : 1));
-      const fromEdge = Math.min(centerX - leading + edgePadding * .44, width - centerX + edgePadding * .44);
+      const fromEdge = Math.min(centerX, width - centerX) - leading + edgePadding * .44;
       const edgeOpacity = Math.max(0, Math.min(1, fromEdge / feather));
       const x = Math.round(centerX - size / 2);
       const top = Math.round(y - size / 2);
@@ -237,7 +250,8 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
         animation.startTime = document.timeline.currentTime;
         animationByTile.set(button, animation);
       }
-      button.style.opacity = (edgeOpacity * (foremost ? 1 : .91)).toFixed(3);
+      button.style.opacity = (edgeOpacity * (foremost ? 1 : expanded ? .91 : .82)).toFixed(3);
+      button.style.pointerEvents = edgeOpacity ? "" : "none";
       const blur = expanded ? Math.max(0, 1 - fromEdge / feather) * 1.25 : 0;
       button.classList.toggle("near-edge", blur > 0);
       button.style.setProperty("--edge-blur", blur.toFixed(2) + "px");
@@ -313,8 +327,12 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
     updateButtons();
     paint(focus, 310);
     notifyPreview();
-    if (previousFocus instanceof HTMLElement && previousFocus !== document.body && previousFocus.isConnected) {
+    if (previousFocus?.matches(".station")) {
+      buttons[wrapIndex(focus, buttons.length)].focus({ preventScroll: true });
+    } else if (previousFocus instanceof HTMLElement && previousFocus !== document.body && previousFocus.isConnected) {
       previousFocus.focus({ preventScroll: true });
+    } else if (deck.contains(document.activeElement)) {
+      document.activeElement.blur();
     }
   }
 
@@ -336,6 +354,7 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
       button.type = "button";
       button.dataset.station = station.id;
       button.setAttribute("aria-label", station.name);
+      button.title = [station.name, describe(station)].filter(Boolean).join(" · ");
       const mark = face(station);
       button.classList.toggle("has-no-picture", !station.logo);
       const fallback = document.createElement("span");
@@ -400,7 +419,7 @@ export function createStationDeck(deck, { select, preview, face, describe }) {
   });
 
   document.addEventListener("keydown", event => {
-    const control = event.target.closest("input,textarea,select,[contenteditable=true],dialog");
+    const control = event.target.closest("input:not([type=range]),textarea,select,[contenteditable=true],dialog");
     if (control || event.ctrlKey || event.metaKey || event.altKey || document.querySelector("dialog[open]")) return;
     if (event.key.toLowerCase() === "q" && buttons.length) {
       event.preventDefault();

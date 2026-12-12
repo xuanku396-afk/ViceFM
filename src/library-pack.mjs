@@ -394,17 +394,25 @@ export async function openManifestFile(file, base, references) {
 }
 
 
+// A search and a subsequent tune share the same verified track list. A new
+// manifest supplies new asset objects, even when the station ID is unchanged.
+const parsedTracks = new WeakMap();
+
 export async function readTimeline(record, signal) {
   const entries = Object.entries(record.sidecars ?? {}).filter(([, asset]) => asset);
   const results = await Promise.allSettled(entries.map(async ([role, asset]) => {
-    const content = await text(asset, signal);
-    const cues = role === "tracks"
-      ? recordingSegments(JSON.parse(content), record.duration, record.kind)
-      : parseCaptions(content, asset.name);
-    if (role !== "tracks" && cues.some(cue => cue.start >= record.duration || cue.end > record.duration + 12)) {
+    if (role === "tracks") {
+      if (!parsedTracks.has(asset)) {
+        const data = JSON.parse(await text(asset, signal));
+        parsedTracks.set(asset, recordingSegments(data, record.duration, record.kind));
+      }
+      return ["segments", parsedTracks.get(asset)];
+    }
+    const cues = parseCaptions(await text(asset, signal), asset.name);
+    if (cues.some(cue => cue.start >= record.duration || cue.end > record.duration + 12)) {
       throw new Error("字幕超出此录音的时间范围。");
     }
-    return [role === "tracks" ? "segments" : role, cues];
+    return [role, cues];
   }));
   if (signal?.aborted) throw signal.reason;
   return {
